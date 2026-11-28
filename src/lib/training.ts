@@ -17,9 +17,18 @@ export function dateOf(key: DayKey, now = new Date()) {
 export function weekIndex(plan: TrainingPlan, now = new Date()) {
   const [y, m, d] = plan.startDate.split('-').map(Number);
   const days = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(y, m - 1, d).getTime()) / 86400000);
+  if (days < 0) return 0; // not started yet: show week 1
   const n = plan.weeks.length || 1;
-  return ((Math.floor(days / 7) % n) + n) % n;
+  return Math.floor(days / 7) % n;
 }
+
+/** Days until the plan starts (0 or less = started). */
+export function daysUntilStart(plan: TrainingPlan, now = new Date()) {
+  const [y, m, d] = plan.startDate.split('-').map(Number);
+  return Math.round((new Date(y, m - 1, d).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000);
+}
+export const startLabel = (plan: TrainingPlan) =>
+  new Date(plan.startDate + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
 export function dayOf(plan: TrainingPlan, key: DayKey, now = new Date()): WorkoutDay | null {
   return plan.weeks[weekIndex(plan, now)]?.[key] ?? null;
@@ -175,6 +184,7 @@ export function dayDone(w: WorkoutDay, log: WorkoutLog | undefined) {
 
 /** Days in a row you followed the plan. Rest days count. Today only adds once it's done. */
 export function streakDays(plan: TrainingPlan, logs: WorkoutLog[], now = new Date()) {
+  if (daysUntilStart(plan, now) > 0) return 0;
   const byDate = new Map(logs.map((l) => [l.date, l]));
   const earliest = logs.reduce((m, l) => (l.date < m ? l.date : m), isoDate(now));
   let n = 0;
@@ -184,7 +194,7 @@ export function streakDays(plan: TrainingPlan, logs: WorkoutLog[], now = new Dat
   for (let i = 0; i < 400; i++) {
     d.setDate(d.getDate() - 1);
     const key = isoDate(d);
-    if (key < earliest) break;
+    if (key < earliest || key < plan.startDate) break;
     const w = dayOf(plan, todayKey(d), d);
     if (w && !dayDone(w, byDate.get(key))) break;
     n++;

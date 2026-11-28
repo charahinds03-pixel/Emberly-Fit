@@ -122,7 +122,7 @@ export default function App() {
         {tab === 'progress' && <ProgressTab logs={logs} toast={toast} />}
         {tab === 'pain' && <PainTab reports={pain} reload={loadPain} onNew={() => setPainFor({})} toast={toast} />}
         {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} />}
-        {tab === 'plans' && <PlansTab plans={plans} reload={loadPlans} toast={toast} />}
+        {tab === 'plans' && <PlansTab plans={plans} reload={loadPlans} toast={toast} onImported={() => { setDay(todayKey()); setTab('week'); }} />}
       </main>
 
       <nav className="tabbar" aria-label="Main">
