@@ -118,10 +118,10 @@ export default function App() {
         {tab === 'plan' && <PlanTab hid={hh.id} plan={data.plan} recipes={data.recipes} members={data.members} toast={toast} />}
         {tab === 'groceries' && <GroceriesTab hid={hh.id} items={data.groceries} myName={myName} />}
         {tab === 'globe' && <GlobeTab hid={hh.id} plan={data.plan} toast={toast} />}
-        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} logs={logs} streak={streak} onLogged={loadLogs} onPain={(exercise) => setPainFor({ exercise })} />}
+        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} logs={logs} streak={streak} onLogged={loadLogs} onPain={(exercise) => setPainFor({ exercise })} onPlanChange={loadPlans} />}
         {tab === 'progress' && <ProgressTab logs={logs} toast={toast} />}
         {tab === 'pain' && <PainTab reports={pain} reload={loadPain} onNew={() => setPainFor({})} toast={toast} />}
-        {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} />}
+        {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} onPlanChange={loadPlans} toast={toast} />}
         {tab === 'plans' && <PlansTab plans={plans} reload={loadPlans} toast={toast} onImported={() => { setDay(todayKey()); setTab('week'); }} />}
       </main>
 

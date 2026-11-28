@@ -144,7 +144,9 @@ export const demoStore: Store = {
   async getLog(date) {
     const i = ident();
     const l = load().logs?.find((x) => x.user_id === i.userId && x.date === date);
-    return l ? { date: l.date, ex: l.ex ?? {} } : { date, ex: {} };
+    if (!l) return { date, ex: {} };
+    const { user_id: _u, ...rest } = l;
+    return { ...rest, ex: rest.ex ?? {} };
   },
   async setLog(log) {
     const db = load(); const i = ident();

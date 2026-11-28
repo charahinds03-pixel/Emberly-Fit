@@ -45,6 +45,7 @@ export type Exercise = {
   rest?: number;      // seconds between sets
   notes?: string;
   video?: string;     // optional demo link
+  skip?: boolean;     // set by time-crunch scaling, never imported
 };
 export type Block = { name: string; exercises: Exercise[] };
 export type WorkoutDay = { title: string; focus?: string; minutes?: number; blocks: Block[]; notes?: string };
@@ -55,10 +56,20 @@ export type TrainingPlan = {
   weeks: Partial<Record<DayKey, WorkoutDay | null>>[]; // 1 entry = same every week; 4 = 4-week cycle
   notes?: string;
   active: boolean;
+  /** One-off day moves: Monday (YYYY-MM-DD) → { shown day: day whose workout it shows }. */
+  moves?: Record<string, Partial<Record<DayKey, DayKey>>>;
 };
 export type SetEntry = { done: boolean; weight?: number | null; reps?: number | null };
 /** One day's training. Keyed by "block.exercise"; name is stored so history survives plan changes. */
-export type WorkoutLog = { date: string; ex: Record<string, { name: string; unit?: string; sets: SetEntry[] }>; bump?: boolean };
+export type WorkoutTimer = { startedAt: number | null; elapsed: number }; // elapsed = seconds banked before the current run
+export type WorkoutLog = {
+  date: string;
+  ex: Record<string, { name: string; unit?: string; sets: SetEntry[] }>;
+  bump?: boolean;
+  timer?: WorkoutTimer;
+  durationSec?: number | null;  // set when the workout is finished
+  crunch?: number | null;       // minutes available, when short on time
+};
 
 export type PainReport = {
   id: string;

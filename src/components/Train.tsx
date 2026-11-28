@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { store } from '../lib/store';
 import { DAY_KEYS, type DayKey, type PainReport, type SetEntry, type TrainingPlan, type WorkoutLog } from '../lib/types';
-import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, daysUntilStart, startLabel, describe, doctorNote, exKey, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, plannedReps, setCount, todayKey, weekIndex } from '../lib/training';
+import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, crunchOptions, dateOf, dayOf, daysUntilStart, startLabel, describe, doctorNote, elapsedSec, exKey, fmtClock, fmtMinutes, fullMinutes, hasMoves, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, pauseTimer, plannedReps, resetWeek, scaleDay, setCount, sourceDay, startTimer, swapDays, todayKey, weekIndex } from '../lib/training';
 import { CheckIcon } from './Icons';
 import { Ember, EMBER_MOOD_LABEL, emberMood } from './Ember';
 
 // ---------------- Today ----------------
-type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; streak: number; onLogged: () => void; onPain: (exercise?: string) => void };
+type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; streak: number; onLogged: () => void; onPain: (exercise?: string) => void; onPlanChange: () => void };
 
-export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onPain }: TodayProps) {
+export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onPain, onPlanChange }: TodayProps) {
   // Doing a later day's workout early still logs it under today's date.
   const date = [dateOf(day), dateOf(todayKey())].sort()[0];
   // Keys include the weekday, so doing Sunday's workout early on Saturday doesn't mix with Saturday's.
@@ -16,10 +16,21 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
   const [log, setLog] = useState<WorkoutLog>({ date, ex: {} });
   const [rest, setRest] = useState<{ left: number; label: string } | null>(null);
   const [party, setParty] = useState(false);
+  const [movingFor, setMovingFor] = useState<DayKey | null>(null);
+  const moving = movingFor === day;
+  const setMoving = (v: boolean | ((m: boolean) => boolean)) => setMovingFor((typeof v === 'function' ? v(moving) : v) ? day : null);
+  const [now, setNow] = useState(() => Date.now());
   const tick = useRef<number | undefined>(undefined);
   const save = useRef<number | undefined>(undefined);
 
   useEffect(() => { let live = true; void store.getLog(date).then((l) => { if (live) setLog(l); }); return () => { live = false; }; }, [date]);
+  // Re-render once a second while the workout clock runs.
+  const running = !!log.timer?.startedAt;
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [running]);
   useEffect(() => {
     if (!rest) return;
     if (rest.left <= 0) { navigator.vibrate?.(300); setRest(null); return; }
@@ -28,8 +39,11 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
   }, [rest]);
 
   if (!plan) return <><h1 className="title">Today</h1><p className="muted">No active plan yet. Go to Plans to import one.</p></>;
-  const w = dayOf(plan, day);
+  const full = dayOf(plan, day);
+  const crunch = full && log.crunch ? scaleDay(full, log.crunch) : null;
+  const w = crunch ? crunch.day : full;
   const isToday = day === todayKey();
+  const moved = sourceDay(plan, day) !== day;
 
   // A fresh exercise starts with the plan's reps and the weight you used last time.
   const entry = (bi: number, ei: number) => {
@@ -44,20 +58,25 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
         : { done: false })),
     };
   };
-  const loggables = w ? w.blocks.flatMap((b, bi) => b.exercises.map((x, ei) => ({ x, bi, ei })).filter(({ x }) => isLoggable(x))) : [];
+  const loggables = w ? w.blocks.flatMap((b, bi) => b.exercises.map((x, ei) => ({ x, bi, ei })).filter(({ x }) => !x.skip && isLoggable(x))) : [];
   const bumped = !!log.bump;
   let total = 0, done = 0;
-  w?.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => { total += setCount(x); done += entry(bi, ei).sets.filter((z) => z.done).length; }));
+  w?.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => {
+    if (x.skip) return;
+    const n = setCount(x);
+    total += n; done += Math.min(n, entry(bi, ei).sets.filter((z) => z.done).length);
+  }));
+  const finished = total > 0 && done >= total;
 
   const write = (next: WorkoutLog, now = false) => {
     setLog(next);
     window.clearTimeout(save.current);
     save.current = window.setTimeout(() => { void store.setLog(next).then(onLogged); }, now ? 0 : 500);
   };
-  const update = (bi: number, ei: number, si: number, patch: Partial<SetEntry>, now = false) => {
+  const update = (bi: number, ei: number, si: number, patch: Partial<SetEntry>, now = false, extra: Partial<WorkoutLog> = {}) => {
     const e = entry(bi, ei);
     const sets = e.sets.map((z, i) => (i === si ? { ...z, ...patch } : z));
-    write({ ...log, date, ex: { ...log.ex, [k(bi, ei)]: { ...e, sets } } }, now);
+    write({ ...log, ...extra, date, ex: { ...log.ex, [k(bi, ei)]: { ...e, sets } } }, now);
     return sets;
   };
   const toggle = (bi: number, ei: number, si: number) => {
@@ -66,9 +85,28 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
     const fill: Partial<SetEntry> = { done: !cur.done };
     const before = entry(bi, ei).sets[si - 1]; // typed a new weight on set 1? carry it forward
     if (!cur.done && before?.done && before.weight != null && cur.weight === entry(bi, ei).sets[0].weight && si > 0) fill.weight = before.weight;
-    const sets = update(bi, ei, si, fill, true);
+    const extra: Partial<WorkoutLog> = {};
+    // First tick starts the clock if you forgot to; the last tick stops it.
+    if (fill.done && !log.timer && !log.durationSec) extra.timer = startTimer();
+    const finishing = fill.done && done + 1 === total;
+    if (finishing) {
+      const t = pauseTimer(extra.timer ?? log.timer);
+      extra.timer = t; extra.durationSec = t.elapsed;
+    }
+    const sets = update(bi, ei, si, fill, true, extra);
     if (fill.done && x.rest && sets.some((z) => !z.done)) setRest({ left: x.rest, label: x.name });
-    if (fill.done && done + 1 === total) { setRest(null); setParty(true); navigator.vibrate?.([80, 60, 120]); }
+    if (finishing) { setRest(null); setParty(true); navigator.vibrate?.([80, 60, 120]); }
+  };
+  const clock = elapsedSec(log.timer, now);
+  const setTimer = (timer: WorkoutLog['timer'], durationSec: number | null = log.durationSec ?? null) => write({ ...log, date, timer, durationSec }, true);
+  const setCrunch = (m: number | null) => {
+    write({ ...log, date, crunch: m }, true);
+    toast(m ? `Trimmed to about ${m} min` : 'Back to the full workout');
+  };
+  const moveTo = async (target: DayKey) => {
+    await store.savePlan(swapDays(plan, day, target, 'week'));
+    onPlanChange(); setMoving(false); setDay(target);
+    toast(`Moved to ${DAY_NAMES[target]} this week`);
   };
   /** Add (or take back) 5 lb on every weighted lift you haven't finished yet. */
   const bumpAll = () => {
@@ -78,7 +116,7 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
       const e = entry(bi, ei);
       ex[k(bi, ei)] = { ...e, sets: e.sets.map((z) => (z.done || z.weight == null || z.weight === 0 ? z : { ...z, weight: Math.max(0, z.weight + delta) })) };
     }
-    write({ date, ex, bump: !bumped }, true);
+    write({ ...log, date, ex, bump: !bumped }, true);
     toast(bumped ? 'Back to last time\'s weights' : '+5 lb on every lift. Let\'s go.');
   };
   const num = (v: string) => (v === '' ? null : Number(v));
@@ -114,7 +152,7 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
       <div>
         <div className="eyebrow">{isToday ? 'Today' : DAY_NAMES[day]} · week {weekIndex(plan) + 1} of {plan.weeks.length}{daysUntilStart(plan) > 0 ? ' (preview)' : ''}</div>
         <h1 className="title">{w ? w.title : 'Rest day'}</h1>
-        {w && <p className="muted">{[w.focus, w.minutes && `${w.minutes} min`].filter(Boolean).join(' · ')}</p>}
+        {w && <p className="muted">{[w.focus, crunch ? `~${crunch.estMin} min (trimmed)` : w.minutes && `${w.minutes} min`, moved && `moved from ${DAY_NAMES[sourceDay(plan, day)]}`].filter(Boolean).join(' · ')}</p>}
       </div>
 
       {!w && <section className="card"><p>Nothing scheduled. Recover, stretch, hydrate.</p></section>}
@@ -124,17 +162,64 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
             <div className="progress" style={{ flex: 1 }} aria-label={`${done} of ${total} sets done`}><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
             <span style={{ fontSize: 13, fontWeight: 800 }}>{done}/{total}</span>
           </div>
+          <div className="card timer-card" role="timer" aria-live="off">
+            <div style={{ minWidth: 0 }}>
+              <div className="eyebrow">{log.durationSec ? 'Finished in' : running ? 'Workout time' : clock ? 'Paused' : 'Workout timer'}</div>
+              <div style={{ fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtClock(log.durationSec ?? clock)}</div>
+              {log.durationSec != null && log.durationSec > 0 && full && <div className="muted" style={{ fontSize: 13 }}>Planned {crunch ? `~${crunch.estMin}` : fullMinutes(full)} min</div>}
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              {!log.durationSec && (running
+                ? <button className="btn small soft" onClick={() => setTimer(pauseTimer(log.timer))}>Pause</button>
+                : <button className="btn small" onClick={() => setTimer(startTimer(log.timer))}>{clock ? 'Resume' : 'Start'}</button>)}
+              {!log.durationSec && clock > 0 && !finished && <button className="btn small soft" onClick={() => { const t = pauseTimer(log.timer); setTimer(t, t.elapsed); toast(`Saved: ${fmtMinutes(t.elapsed)}`); }}>Finish</button>}
+              {(clock > 0 || !!log.durationSec) && <button className="link" style={{ minHeight: 32 }} onClick={() => setTimer({ startedAt: null, elapsed: 0 }, null)}>Reset</button>}
+            </div>
+          </div>
+          {full && (log.crunch || crunchOptions(full).length > 0) && (
+            <div className="card" style={{ gap: 8 }}>
+              <div className="row between">
+                <strong style={{ fontSize: 15 }}>Short on time?</strong>
+                <span className="muted" style={{ fontSize: 13 }}>Full: {fullMinutes(full)} min</span>
+              </div>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Time available">
+                <button className={`chip${!log.crunch ? ' on' : ''}`} aria-pressed={!log.crunch} onClick={() => setCrunch(null)}>Full</button>
+                {[...new Set([...crunchOptions(full), ...(log.crunch ? [log.crunch] : [])])].sort((a, b) => b - a).map((m) => (
+                  <button key={m} className={`chip${log.crunch === m ? ' on' : ''}`} aria-pressed={log.crunch === m} onClick={() => setCrunch(m)}>{m} min</button>
+                ))}
+              </div>
+              {crunch && (crunch.changes.length
+                ? <ul className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: 'grid', gap: 2 }}>{crunch.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+                : <p className="muted" style={{ fontSize: 13 }}>Already fits. Nothing cut.</p>)}
+              {crunch && crunch.estMin > (log.crunch ?? 0) + 2 && <p className="muted" style={{ fontSize: 13 }}>This is as short as it goes and still keeps the key work (~{crunch.estMin} min).</p>}
+            </div>
+          )}
+          {isToday || daysUntilStart(plan) <= 0 ? (
+            <div>
+              <button className="link" style={{ minHeight: 32, padding: 0 }} onClick={() => setMoving((v) => !v)}>{moving ? 'Cancel' : 'Busy today? Move this workout'}</button>
+              {moving && (
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }} role="group" aria-label="Move to">
+                  {DAY_KEYS.filter((d) => d !== day).map((d) => {
+                    const there = dayOf(plan, d);
+                    return <button key={d} className="chip" onClick={() => void moveTo(d)} aria-label={`Move to ${DAY_NAMES[d]}${there ? `, swaps with ${there.title}` : ''}`}>{DAY_LABELS[d]}{there ? ' ⇄' : ''}</button>;
+                  })}
+                  <p className="muted" style={{ fontSize: 12, width: '100%' }}>Just this week. ⇄ means that day's workout swaps here. To change every week, use Week.</p>
+                </div>
+              )}
+            </div>
+          ) : null}
           {loggables.length > 0 && (
             <button className={`bump${bumped ? ' on' : ''}`} onClick={bumpAll} aria-pressed={bumped}>
               {bumped ? 'Undo +5 lb' : 'Feeling strong? +5 lb on every lift'}
             </button>
           )}
           {w.notes && <p className="muted">{w.notes}</p>}
-          {w.blocks.map((b, bi) => (
+          {w.blocks.map((b, bi) => !b.exercises.some((x) => !x.skip) ? null : (
             <section key={bi}>
               <div className="eyebrow" style={{ margin: '4px 0 6px' }}>{b.name}</div>
               <div className="card" style={{ gap: 0, padding: '4px 16px' }}>
                 {b.exercises.map((x, ei) => {
+                  if (x.skip) return null;
                   const e = entry(bi, ei);
                   const n = setCount(x);
                   const allDone = e.sets.filter((z) => z.done).length >= n;
@@ -207,14 +292,35 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
 }
 
 // ---------------- Week ----------------
-export function WeekTab({ plan, openDay }: { plan: TrainingPlan | null; openDay: (d: DayKey) => void }) {
+export function WeekTab({ plan, openDay, onPlanChange, toast }: { plan: TrainingPlan | null; openDay: (d: DayKey) => void; onPlanChange: () => void; toast: (m: string) => void }) {
   const [wk, setWk] = useState(() => (plan ? weekIndex(plan) : 0));
+  const [editing, setEditing] = useState(false);
+  const [pick, setPick] = useState<DayKey | null>(null);
+  const [pair, setPair] = useState<[DayKey, DayKey] | null>(null);
   if (!plan) return <><h1 className="title">This week</h1><p className="muted">No active plan yet. Go to Plans to import one.</p></>;
   const current = weekIndex(plan);
-  const week = plan.weeks[wk] ?? {};
+  const isCurrent = wk === current;
+  const shown = (k: DayKey) => (isCurrent ? dayOf(plan, k) : plan.weeks[wk]?.[k] ?? null);
+
+  const tap = (k: DayKey) => {
+    if (!editing) { openDay(k); return; }
+    if (!pick) { setPick(k); return; }
+    if (pick === k) { setPick(null); return; }
+    setPair([pick, k]); setPick(null);
+  };
+  const apply = async (scope: 'week' | 'always') => {
+    if (!pair) return;
+    await store.savePlan(swapDays(plan, pair[0], pair[1], scope));
+    onPlanChange(); setPair(null);
+    toast(`${DAY_NAMES[pair[0]]} and ${DAY_NAMES[pair[1]]} swapped ${scope === 'week' ? 'this week' : 'for every week'}`);
+  };
+
   return (
     <>
-      <h1 className="title">{plan.name}</h1>
+      <div className="row between">
+        <h1 className="title">{plan.name}</h1>
+        <button className={`btn small${editing ? '' : ' soft'}`} onClick={() => { setEditing((v) => !v); setPick(null); setPair(null); }}>{editing ? 'Done' : 'Rearrange'}</button>
+      </div>
       {plan.weeks.length > 1 && (
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }} role="group" aria-label="Week of cycle">
           {plan.weeks.map((_, i) => (
@@ -222,20 +328,37 @@ export function WeekTab({ plan, openDay }: { plan: TrainingPlan | null; openDay:
           ))}
         </div>
       )}
+      {editing && <p className="muted" style={{ fontSize: 14 }}>{pick ? `Now tap the day to swap with ${DAY_NAMES[pick]}.` : 'Tap a day, then the day you want to swap it with.'}</p>}
       {DAY_KEYS.map((k) => {
-        const d = week[k];
-        const clickable = wk === current;
+        const d = shown(k);
+        const clickable = editing || isCurrent;
+        const from = isCurrent ? sourceDay(plan, k) : k;
         return (
-          <button key={k} className="recipe-card" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} disabled={!clickable} onClick={() => openDay(k)}>
-            <span className="day" style={k === todayKey() && clickable ? { background: 'var(--cyan)' } : undefined}>{DAY_LABELS[k]}</span>
+          <button key={k} className="recipe-card" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, ...(pick === k ? { outline: '3px solid var(--cyan)' } : {}) }}
+            disabled={!clickable} aria-pressed={editing ? pick === k : undefined} onClick={() => tap(k)}>
+            <span className="day" style={k === todayKey() && isCurrent ? { background: 'var(--cyan)' } : undefined}>{DAY_LABELS[k]}</span>
             <span style={{ flex: 1 }}>
               <span style={{ display: 'block', fontWeight: 800 }}>{d ? d.title : 'Rest'}</span>
               <span className="muted" style={{ fontSize: 13 }}>{d ? [d.focus, d.minutes && `${d.minutes} min`, ((n) => `${n} exercise${n === 1 ? '' : 's'}`)(d.blocks.reduce((s, b) => s + b.exercises.length, 0))].filter(Boolean).join(' · ') : 'Recover'}</span>
+              {from !== k && <span style={{ display: 'block', fontSize: 12, fontWeight: 700 }}>Moved from {DAY_NAMES[from]} this week</span>}
             </span>
           </button>
         );
       })}
+      {isCurrent && hasMoves(plan) && (
+        <button className="link" style={{ minHeight: 32, padding: 0 }} onClick={async () => { await store.savePlan(resetWeek(plan)); onPlanChange(); toast('This week is back to the plan'); }}>Undo this week's moves</button>
+      )}
       {plan.notes && <p className="muted">{plan.notes}</p>}
+      {pair && (
+        <div className="rest" role="dialog" aria-label="Swap days" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div style={{ fontWeight: 800 }}>Swap {DAY_NAMES[pair[0]]} and {DAY_NAMES[pair[1]]}</div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn small soft" style={{ flex: 1 }} disabled={!isCurrent} onClick={() => void apply('week')}>Just this week</button>
+            <button className="btn small" style={{ flex: 1 }} onClick={() => void apply('always')}>Every week</button>
+          </div>
+          <button className="link" style={{ minHeight: 28, color: 'inherit' }} onClick={() => setPair(null)}>Cancel</button>
+        </div>
+      )}
     </>
   );
 }
@@ -511,10 +634,11 @@ function Celebration({ title, streak, log, logs, onClose }: { title: string; str
       <Ember mood={emberMood(streak, true)} size={130} excited interactive={false} label="Ember is celebrating with you" />
       <h2 id="party-h" style={{ fontSize: 30, fontWeight: 800, textAlign: 'center' }}>Workout done!</h2>
       <p style={{ textAlign: 'center', fontWeight: 600 }}>{title} is in the books. {EMBER_MOOD_LABEL[emberMood(streak, true)]}.</p>
-      <div className={volume ? 'grid3' : 'grid2'} style={{ width: '100%' }}>
+      <div className={volume || log.durationSec ? 'grid3' : 'grid2'} style={{ width: '100%' }}>
         <div className="stat"><span>{streak}</span><small>Day streak</small></div>
+        {!!log.durationSec && <div className="stat"><span>{fmtClock(log.durationSec)}</span><small>Time</small></div>}
         <div className="stat"><span>{sets.length}</span><small>Sets done</small></div>
-        {volume > 0 && <div className="stat"><span>{volume >= 1000 ? `${Math.round(volume / 100) / 10}k` : volume}</span><small>lb lifted</small></div>}
+        {volume > 0 && !log.durationSec && <div className="stat"><span>{volume >= 1000 ? `${Math.round(volume / 100) / 10}k` : volume}</span><small>lb lifted</small></div>}
       </div>
       {prs.length > 0 && <p className="pr">New best: {prs.join(', ')}</p>}
       <button className="btn dark" style={{ width: '100%' }} onClick={onClose}>Done</button>

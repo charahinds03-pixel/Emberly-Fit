@@ -52,8 +52,10 @@ In Train > Plans, tap **Copy the format for Claude**, send it to Claude with you
 | Plan | Pick a recipe per day, rotate who's cooking, push the week to groceries |
 | Groceries | Grouped by aisle, merges duplicates, shows who checked what, store picker |
 | Globe | Tap a country for a dish, its local name and history, add it to Sunday |
-| Train: Today | Auto-opens today's workout, tap sets, rest timer, progress bar, peek at other days |
-| Train: Week | Whole week at a glance, switch between weeks of a cycle |
+| Train: Today | Auto-opens today's workout, tap sets, rest timer, progress bar, peek at other days, move today's workout to another day this week |
+| Train: workout timer | Start/pause/finish clock (auto-starts on your first set, stops on your last); finish time shown on Today and in the celebration |
+| Train: time crunch | Pick 45/30/20/15 min and the workout trims itself: cool-down first, shorter warm-up, fewer sets, accessories, then shorter rests. First moves of each block and rehab work stay longest; shows what was cut |
+| Train: Week | Whole week at a glance, switch between weeks of a cycle, **Rearrange**: swap two days just this week or for every week, undo this week's moves |
 | Train: Plans | Import from Claude (paste or upload), switch active plan, delete |
 | Train: logging | Weight + reps per set, prefilled from last time, "Last time" shown on every lift |
 | Train: Progress | Per-exercise chart (top weight or volume), recent sessions, export to CSV / copy into Sheets |

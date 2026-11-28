@@ -1,4 +1,4 @@
-import { DAY_KEYS, type DayKey, type Exercise, type Exercise as Ex, type PainReport, type TrainingPlan, type WorkoutDay, type WorkoutLog } from './types';
+import { DAY_KEYS, type DayKey, type Exercise, type Exercise as Ex, type PainReport, type TrainingPlan, type WorkoutDay, type WorkoutLog, type WorkoutTimer } from './types';
 import { mondayOf } from '../data/samplePlan';
 
 export const DAY_LABELS: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
@@ -30,9 +30,154 @@ export function daysUntilStart(plan: TrainingPlan, now = new Date()) {
 export const startLabel = (plan: TrainingPlan) =>
   new Date(plan.startDate + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
+/** Which day's workout shows on `key`, after any one-off moves for that week. */
+export const sourceDay = (plan: TrainingPlan, key: DayKey, now = new Date()): DayKey => plan.moves?.[mondayOf(now)]?.[key] ?? key;
+
 export function dayOf(plan: TrainingPlan, key: DayKey, now = new Date()): WorkoutDay | null {
-  return plan.weeks[weekIndex(plan, now)]?.[key] ?? null;
+  return plan.weeks[weekIndex(plan, now)]?.[sourceDay(plan, key, now)] ?? null;
 }
+
+/** Swap two days. 'week' = only the week containing `now`; 'always' = every week of the plan. */
+export function swapDays(plan: TrainingPlan, a: DayKey, b: DayKey, scope: 'week' | 'always', now = new Date()): TrainingPlan {
+  if (a === b) return plan;
+  if (scope === 'always') {
+    return { ...plan, weeks: plan.weeks.map((w) => ({ ...w, [a]: w[b] ?? null, [b]: w[a] ?? null })) };
+  }
+  const m = mondayOf(now);
+  const cur: Partial<Record<DayKey, DayKey>> = { ...(plan.moves?.[m] ?? {}) };
+  const srcA = cur[a] ?? a, srcB = cur[b] ?? b;
+  cur[a] = srcB; cur[b] = srcA;
+  for (const k of DAY_KEYS) if (cur[k] === k) delete cur[k];
+  const moves = { ...(plan.moves ?? {}) };
+  if (Object.keys(cur).length) moves[m] = cur; else delete moves[m];
+  return { ...plan, moves };
+}
+
+/** Undo this week's one-off moves. */
+export function resetWeek(plan: TrainingPlan, now = new Date()): TrainingPlan {
+  const moves = { ...(plan.moves ?? {}) };
+  delete moves[mondayOf(now)];
+  return { ...plan, moves };
+}
+export const hasMoves = (plan: TrainingPlan, now = new Date()) => Object.keys(plan.moves?.[mondayOf(now)] ?? {}).length > 0;
+
+// ---------- Workout timer ----------
+export const elapsedSec = (t: WorkoutTimer | undefined, now = Date.now()) =>
+  !t ? 0 : Math.max(0, Math.round(t.elapsed + (t.startedAt ? (now - t.startedAt) / 1000 : 0)));
+export const startTimer = (t?: WorkoutTimer): WorkoutTimer => ({ startedAt: Date.now(), elapsed: t?.elapsed ?? 0 });
+export const pauseTimer = (t?: WorkoutTimer): WorkoutTimer => ({ startedAt: null, elapsed: elapsedSec(t) });
+export function fmtClock(sec: number) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+export const fmtMinutes = (sec: number) => (sec < 3600 ? `${Math.max(1, Math.round(sec / 60))} min` : `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min`);
+
+// ---------- Time crunch ----------
+type Kind = 'warmup' | 'rehab' | 'core' | 'mobility' | 'main';
+export function blockKind(name: string): Kind {
+  const n = name.toLowerCase();
+  if (/warm/.test(n)) return 'warmup';
+  if (/mobil|cool|stretch|recover|flexib/.test(n)) return 'mobility';
+  if (/\bpt\b|rehab|prehab|physio|therapy/.test(n)) return 'rehab';
+  if (/core|abs\b|trunk/.test(n)) return 'core';
+  return 'main';
+}
+
+const timed = (reps?: string) => (reps ?? '').toLowerCase().match(/(\d+(?:\.\d+)?)\s*(min|sec|s\b)/);
+
+/** Rough seconds an exercise takes: work + rest between sets + changeover. */
+export function estimateSec(x: Exercise) {
+  if (x.skip) return 0;
+  const sets = setCount(x), r = (x.reps ?? '').toLowerCase();
+  const sides = /each|per side|\/side|per leg/.test(r) ? 2 : 1;
+  const t = timed(r);
+  let work: number;
+  if (t) work = parseFloat(t[1]) * (t[2] === 'min' ? 60 : 1) * (t[2] === 'min' ? 1 : sides);
+  else if (/mile|km\b|\d\s*m\b/.test(r)) work = 600;
+  else { const n = parseInt(r, 10); work = (n ? n * 3.5 : 40) * sides; }
+  return sets * work + (sets - 1) * (x.rest ?? 0) + 20;
+}
+const rawDaySec = (w: WorkoutDay) => w.blocks.reduce((s, b) => s + b.exercises.reduce((t, x) => t + estimateSec(x), 0), 0);
+/** Scales the rough estimate to the plan's own "minutes" when it has one. */
+const calib = (w: WorkoutDay) => { const raw = rawDaySec(w); return w.minutes && raw ? Math.min(2, Math.max(0.5, (w.minutes * 60) / raw)) : 1; };
+export const fullMinutes = (w: WorkoutDay) => w.minutes ?? Math.round(rawDaySec(w) / 60);
+
+/** Choices to offer when busy: only ones that actually cut time. */
+export const crunchOptions = (w: WorkoutDay) => [45, 30, 20, 15].filter((m) => m <= fullMinutes(w) - 5);
+
+/**
+ * Trims a workout to fit `minutes`, in the order a coach would: cool-down first, then a shorter
+ * warm-up, then one fewer set, then accessories (exercises later in a block), then shorter rests.
+ * The first moves of each block and the rehab work are kept longest. Exercises are flagged
+ * `skip` rather than removed so logged sets keep their place.
+ */
+export function scaleDay(full: WorkoutDay, minutes: number): { day: WorkoutDay; changes: string[]; estMin: number } {
+  const k = calib(full);
+  const day: WorkoutDay = { ...full, blocks: full.blocks.map((b) => ({ ...b, exercises: b.exercises.map((x) => ({ ...x })) })) };
+  const kinds = day.blocks.map((b) => blockKind(b.name));
+  const fits = () => rawDaySec(day) * k <= minutes * 60;
+  const changes: string[] = [];
+  const live = (bi: number) => day.blocks[bi].exercises.filter((x) => !x.skip);
+  const each = (fn: (x: Exercise, kind: Kind) => boolean) => { let hit = false; day.blocks.forEach((b, bi) => b.exercises.forEach((x) => { if (!x.skip && fn(x, kinds[bi])) hit = true; })); return hit; };
+  // Drop one exercise at a time (from the end of whichever block has the most to spare) until it fits.
+  const ORDER: Kind[] = ['core', 'main', 'warmup', 'rehab', 'mobility'];
+  const keep = (limits: Partial<Record<Kind, number>>, note: string) => {
+    const dropped: string[] = [];
+    while (!fits()) {
+      let best = -1, spare = 0;
+      day.blocks.forEach((_, bi) => {
+        const lim = limits[kinds[bi]];
+        if (lim == null) return;
+        const extra = live(bi).length - lim;
+        if (extra > spare || (extra === spare && extra > 0 && ORDER.indexOf(kinds[bi]) < ORDER.indexOf(kinds[best]))) { best = bi; spare = extra; }
+      });
+      if (best < 0) break;
+      const x = live(best).at(-1)!;
+      x.skip = true; dropped.push(x.name);
+    }
+    if (dropped.length) changes.push(`${note}: ${dropped.join(', ')}`);
+  };
+  // Lower sets one exercise at a time, accessories (later in a block) first.
+  const capSets = (cap: Partial<Record<Kind, number>>, note: string) => {
+    const todo: Exercise[] = [];
+    day.blocks.forEach((b, bi) => { const c = cap[kinds[bi]]; if (c != null) todo.push(...b.exercises.filter((x) => !x.skip && (x.sets ?? 1) > c).reverse()); });
+    let hit = false;
+    for (const x of todo) {
+      if (fits()) break;
+      x.sets = cap[kinds[day.blocks.findIndex((b) => b.exercises.includes(x))]]; hit = true;
+    }
+    if (hit) changes.push(note);
+  };
+  const scaleWarmup = (factor: number, floor: number, note: string) => {
+    if (each((x, kind) => {
+      if (kind !== 'warmup') return false;
+      const t = timed(x.reps);
+      if (!t || t[2] !== 'min') return false;
+      const v = Math.max(floor, Math.round(parseFloat(t[1]) * factor));
+      if (v >= parseFloat(t[1])) return false;
+      x.reps = (x.reps ?? '').replace(t[0], `${v} min`); return true;
+    })) changes.push(note);
+  };
+
+  const steps: (() => void)[] = [
+    () => { const names = day.blocks.filter((_, bi) => kinds[bi] === 'mobility' && live(bi).length).map((b) => b.name);
+      day.blocks.forEach((b, bi) => kinds[bi] === 'mobility' && b.exercises.forEach((x) => { x.skip = true; }));
+      if (names.length) changes.push(`Skipped ${names.join(', ')}`); },
+    () => scaleWarmup(0.5, 3, 'Shorter warm-up'),
+    () => capSets({ main: 2, rehab: 2, core: 2 }, 'Max 2 sets per exercise'),
+    () => keep({ main: 3, rehab: 3, core: 2, warmup: 1 }, 'Dropped'),
+    () => { if (each((x) => { if ((x.rest ?? 0) > 30) { x.rest = Math.max(30, Math.round(((x.rest ?? 0) * 0.6) / 5) * 5); return true; } return false; })) changes.push('Shorter rests'); },
+    () => capSets({ core: 1 }, 'Core: 1 round'),
+    () => keep({ main: 2, rehab: 2, core: 1 }, 'Also dropped'),
+    () => capSets({ main: 1, rehab: 1, core: 1, warmup: 1 }, 'One set each'),
+    () => scaleWarmup(0.5, 2, 'Warm-up cut to the minimum'),
+  ];
+  for (const step of steps) { if (fits()) break; step(); }
+  return { day, changes, estMin: Math.max(1, Math.round((rawDaySec(day) * k) / 60)) };
+}
+
+/** The day as it will actually be done: trimmed if the log says time was short. */
+export const effectiveDay = (w: WorkoutDay, log?: WorkoutLog) => (log?.crunch ? scaleDay(w, log.crunch).day : w);
 
 export const exKey = (b: number, e: number) => `${b}.${e}`;
 export const setCount = (x: Exercise) => Math.max(1, x.sets ?? 1);
@@ -61,7 +206,7 @@ export function parsePlan(text: string): Omit<TrainingPlan, 'id' | 'active'> {
         title: String(d.title ?? DAY_NAMES[key]), focus: d.focus, minutes: d.minutes, notes: d.notes,
         blocks: d.blocks.map((b, bi) => {
           if (!Array.isArray(b.exercises)) throw new Error(`Week ${wi + 1}, ${DAY_NAMES[key]}, block ${bi + 1}: missing "exercises".`);
-          return { name: String(b.name ?? `Block ${bi + 1}`), exercises: b.exercises.map((x: Exercise) => ({ ...x, name: String(x.name ?? 'Exercise'), sets: x.sets ? Number(x.sets) : undefined, reps: x.reps != null ? String(x.reps) : undefined, rest: x.rest ? Number(x.rest) : undefined })) };
+          return { name: String(b.name ?? `Block ${bi + 1}`), exercises: b.exercises.map((x: Exercise) => ({ ...x, skip: undefined, name: String(x.name ?? 'Exercise'), sets: x.sets ? Number(x.sets) : undefined, reps: x.reps != null ? String(x.reps) : undefined, rest: x.rest ? Number(x.rest) : undefined })) };
         }),
       };
     }
@@ -176,9 +321,10 @@ export function doctorNote(list: PainReport[]) {
 const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** A planned day counts once at least half its sets are ticked. */
-export function dayDone(w: WorkoutDay, log: WorkoutLog | undefined) {
-  const planned = w.blocks.reduce((s, b) => s + b.exercises.reduce((t, x) => t + setCount(x), 0), 0);
-  const done = Object.values(log?.ex ?? {}).reduce((s, e) => s + e.sets.filter((z) => z.done).length, 0);
+export function dayDone(full: WorkoutDay, log: WorkoutLog | undefined) {
+  const w = effectiveDay(full, log);
+  const planned = w.blocks.reduce((s, b) => s + b.exercises.reduce((t, x) => t + (x.skip ? 0 : setCount(x)), 0), 0);
+  const done = Math.min(planned, Object.values(log?.ex ?? {}).reduce((s, e) => s + e.sets.filter((z) => z.done).length, 0));
   return planned > 0 && done * 2 >= planned;
 }
 

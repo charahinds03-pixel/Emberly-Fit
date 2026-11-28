@@ -357,3 +357,4 @@ html[data-covered] body *:not([data-cover], [data-cover] *) { animation-play-sta
 }
 @media (prefers-reduced-motion: reduce) { .ember-float, .ember-flame-flow, .ember-mid-flow, .ember-core-flow, .ember-spark-left, .ember-spark-right, .ember-glow-pulse { animation: none; } }
 .streak-card { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px 6px 8px; }
+.timer-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
