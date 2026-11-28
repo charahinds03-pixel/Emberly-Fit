@@ -5,11 +5,12 @@ import { TodayTab, WeekTab, PlansTab, ProgressTab, PainTab, PainSheet } from './
 import { streakDays, todayKey } from './lib/training';
 import { Onboarding, SignIn } from './components/Onboarding';
 import { HouseholdTab } from './components/HouseholdTab';
+import { EmberMark } from './components/Ember';
 import { RecipesTab } from './components/RecipesTab';
 import { PlanTab } from './components/PlanTab';
 import { GroceriesTab } from './components/GroceriesTab';
 import { GlobeTab } from './components/GlobeTab';
-import { Flame, BookIcon, CalIcon, CartIcon, ChartIcon, GlobeIcon, HomeIcon, ListIcon, PulseIcon, TodayIcon, UploadIcon } from './components/Icons';
+import { BookIcon, CalIcon, CartIcon, ChartIcon, GlobeIcon, HomeIcon, ListIcon, PulseIcon, TodayIcon, UploadIcon } from './components/Icons';
 
 type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home' | 'today' | 'week' | 'plans' | 'progress' | 'pain';
 type Mode = 'eat' | 'train';
@@ -98,7 +99,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="row" style={{ gap: 10, minWidth: 0 }}>
-          <Flame size={30} />
+          <EmberMark size={28} />
           <div style={{ minWidth: 0 }}>
             <div className="hh-name">{mode === 'train' ? `Hey ${myName}` : hh.name}</div>
             {mode === 'train' && streak > 0 && <div className="streak-mini">{streak}-day streak</div>}

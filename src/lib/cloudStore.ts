@@ -11,7 +11,7 @@
 //   households/{hid}/recipes|plan|groceries|invites/{id}
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User,
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, signInWithPopup, GoogleAuthProvider, type User,
 } from 'firebase/auth';
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, writeBatch,
@@ -47,6 +47,10 @@ export function makeCloudStore(config: FirebaseOptions): Store {
     async signIn(email, password, isNew) {
       if (isNew) await createUserWithEmailAndPassword(auth, email, password);
       else await signInWithEmailAndPassword(auth, email, password);
+    },
+    async signInWithGoogle() {
+      const r = await signInWithPopup(auth, new GoogleAuthProvider());
+      if (!cachedName) cachedName = (r.user.displayName ?? '').split(' ')[0];
     },
     async signOut() { cachedName = ''; await signOut(auth); },
     setName(name) { cachedName = name; },

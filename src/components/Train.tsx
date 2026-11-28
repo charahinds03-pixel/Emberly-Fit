@@ -3,6 +3,7 @@ import { store } from '../lib/store';
 import { DAY_KEYS, type DayKey, type PainReport, type SetEntry, type TrainingPlan, type WorkoutLog } from '../lib/types';
 import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, describe, doctorNote, exKey, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, plannedReps, setCount, todayKey, weekIndex } from '../lib/training';
 import { CheckIcon } from './Icons';
+import { Ember, EMBER_MOOD_LABEL, emberMood } from './Ember';
 
 // ---------------- Today ----------------
 type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; streak: number; onLogged: () => void; onPain: (exercise?: string) => void };
@@ -92,6 +93,15 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
           </button>
         ))}
       </div>
+      {isToday && (
+        <div className="streak-card">
+          <Ember mood={emberMood(streak, done * 2 >= total && total > 0)} size={44} interactive animate />
+          <div style={{ minWidth: 0 }}>
+            <strong>{streak > 0 ? `${streak}-day streak` : 'Start your streak today'}</strong>
+            <div className="muted" style={{ fontSize: 13 }}>{!w ? 'Rest day. Your streak is safe.' : done * 2 >= total ? 'Today counts. Ember is happy.' : 'Do today\'s workout to keep Ember lit.'}</div>
+          </div>
+        </div>
+      )}
       <div>
         <div className="eyebrow">{isToday ? 'Today' : DAY_NAMES[day]} · week {weekIndex(plan) + 1} of {plan.weeks.length}</div>
         <h1 className="title">{w ? w.title : 'Rest day'}</h1>
@@ -470,18 +480,6 @@ export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport
 }
 
 // ---------------- Celebration ----------------
-// Ember stand-in: swap for the real Ember art from the study app.
-function Ember() {
-  return (
-    <svg className="ember" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
-      <path d="M60 10c6 22 32 32 32 58a32 32 0 0 1-64 0c0-17 12-24 12-38 8 6 12 14 12 22 6-9 8-24 8-42z" fill="#00E1FF" stroke="#0D153A" strokeWidth="4" strokeLinejoin="round" />
-      <path d="M60 58c3 9 14 14 14 25a14 14 0 0 1-28 0c0-7 5-10 5-16 4 3 6 6 6 10 2-5 3-11 3-19z" fill="#E8FFE8" />
-      <circle cx="50" cy="72" r="4" fill="#0D153A" /><circle cx="70" cy="72" r="4" fill="#0D153A" />
-      <path d="M52 84q8 7 16 0" fill="none" stroke="#0D153A" strokeWidth="3.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 const CONFETTI = Array.from({ length: 28 }, (_, i) => ({
   left: `${(i * 37) % 100}%`, delay: `${(i % 7) * 0.12}s`, dur: `${1.8 + (i % 5) * 0.3}s`,
   color: ['#00E1FF', '#74F9FE', '#0D153A', '#A7FFF3', '#FFD461'][i % 5], rot: `${(i * 53) % 360}deg`,
@@ -499,9 +497,9 @@ function Celebration({ title, streak, log, logs, onClose }: { title: string; str
   return (
     <div className="party" role="dialog" aria-modal="true" aria-labelledby="party-h">
       {CONFETTI.map((c, i) => <span key={i} className="confetti" style={{ left: c.left, animationDelay: c.delay, animationDuration: c.dur, background: c.color, rotate: c.rot }} />)}
-      <Ember />
-      <h2 id="party-h" style={{ fontSize: 30, fontWeight: 800, textAlign: 'center' }}>Yay! Workout done.</h2>
-      <p style={{ textAlign: 'center', fontWeight: 600 }}>{title} is in the books.</p>
+      <Ember mood={emberMood(streak, true)} size={130} excited interactive={false} label="Ember is celebrating with you" />
+      <h2 id="party-h" style={{ fontSize: 30, fontWeight: 800, textAlign: 'center' }}>Workout done!</h2>
+      <p style={{ textAlign: 'center', fontWeight: 600 }}>{title} is in the books. {EMBER_MOOD_LABEL[emberMood(streak, true)]}.</p>
       <div className={volume ? 'grid3' : 'grid2'} style={{ width: '100%' }}>
         <div className="stat"><span>{streak}</span><small>Day streak</small></div>
         <div className="stat"><span>{sets.length}</span><small>Sets done</small></div>
