@@ -5,13 +5,16 @@ import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, describe, doctorNo
 import { CheckIcon } from './Icons';
 
 // ---------------- Today ----------------
-type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; onLogged: () => void; onPain: (exercise?: string) => void };
+type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; streak: number; onLogged: () => void; onPain: (exercise?: string) => void };
 
-export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: TodayProps) {
+export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onPain }: TodayProps) {
   // Doing a later day's workout early still logs it under today's date.
   const date = [dateOf(day), dateOf(todayKey())].sort()[0];
+  // Keys include the weekday, so doing Sunday's workout early on Saturday doesn't mix with Saturday's.
+  const k = (bi: number, ei: number) => `${day}:${exKey(bi, ei)}`;
   const [log, setLog] = useState<WorkoutLog>({ date, ex: {} });
   const [rest, setRest] = useState<{ left: number; label: string } | null>(null);
+  const [party, setParty] = useState(false);
   const tick = useRef<number | undefined>(undefined);
   const save = useRef<number | undefined>(undefined);
 
@@ -27,10 +30,21 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
   const w = dayOf(plan, day);
   const isToday = day === todayKey();
 
+  // A fresh exercise starts with the plan's reps and the weight you used last time.
   const entry = (bi: number, ei: number) => {
     const x = w!.blocks[bi].exercises[ei];
-    return log.ex[exKey(bi, ei)] ?? { name: x.name, unit: 'lb', sets: Array.from({ length: setCount(x) }, () => ({ done: false })) };
+    const saved = log.ex[k(bi, ei)];
+    if (saved) return saved;
+    const prev = isLoggable(x) ? lastSets(logs, x.name, date) : null;
+    return {
+      name: x.name, unit: 'lb',
+      sets: Array.from({ length: setCount(x) }, (_, si) => (isLoggable(x)
+        ? { done: false, weight: prev?.[si]?.weight ?? prev?.[0]?.weight ?? null, reps: plannedReps(x) }
+        : { done: false })),
+    };
   };
+  const loggables = w ? w.blocks.flatMap((b, bi) => b.exercises.map((x, ei) => ({ x, bi, ei })).filter(({ x }) => isLoggable(x))) : [];
+  const bumped = !!log.bump;
   let total = 0, done = 0;
   w?.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => { total += setCount(x); done += entry(bi, ei).sets.filter((z) => z.done).length; }));
 
@@ -42,21 +56,29 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
   const update = (bi: number, ei: number, si: number, patch: Partial<SetEntry>, now = false) => {
     const e = entry(bi, ei);
     const sets = e.sets.map((z, i) => (i === si ? { ...z, ...patch } : z));
-    write({ date, ex: { ...log.ex, [exKey(bi, ei)]: { ...e, sets } } }, now);
+    write({ ...log, date, ex: { ...log.ex, [k(bi, ei)]: { ...e, sets } } }, now);
     return sets;
   };
-  const toggle = (bi: number, ei: number, si: number, prev: SetEntry[] | null) => {
+  const toggle = (bi: number, ei: number, si: number) => {
     const x = w!.blocks[bi].exercises[ei];
     const cur = entry(bi, ei).sets[si];
     const fill: Partial<SetEntry> = { done: !cur.done };
-    if (!cur.done && isLoggable(x)) { // finishing a set: keep what you typed, else use last time / the plan
-      const before = entry(bi, ei).sets[si - 1];
-      if (cur.weight == null) fill.weight = before?.weight ?? prev?.[si]?.weight ?? prev?.[0]?.weight ?? null;
-      if (cur.reps == null) fill.reps = before?.reps ?? plannedReps(x);
-    }
+    const before = entry(bi, ei).sets[si - 1]; // typed a new weight on set 1? carry it forward
+    if (!cur.done && before?.done && before.weight != null && cur.weight === entry(bi, ei).sets[0].weight && si > 0) fill.weight = before.weight;
     const sets = update(bi, ei, si, fill, true);
     if (fill.done && x.rest && sets.some((z) => !z.done)) setRest({ left: x.rest, label: x.name });
-    if (fill.done && done + 1 === total) toast('Workout complete. Nice work!');
+    if (fill.done && done + 1 === total) { setRest(null); setParty(true); navigator.vibrate?.([80, 60, 120]); }
+  };
+  /** Add (or take back) 5 lb on every weighted lift you haven't finished yet. */
+  const bumpAll = () => {
+    const delta = bumped ? -5 : 5;
+    const ex = { ...log.ex };
+    for (const { bi, ei } of loggables) {
+      const e = entry(bi, ei);
+      ex[k(bi, ei)] = { ...e, sets: e.sets.map((z) => (z.done || z.weight == null || z.weight === 0 ? z : { ...z, weight: Math.max(0, z.weight + delta) })) };
+    }
+    write({ date, ex, bump: !bumped }, true);
+    toast(bumped ? 'Back to last time\'s weights' : '+5 lb on every lift. Let\'s go.');
   };
   const num = (v: string) => (v === '' ? null : Number(v));
 
@@ -79,7 +101,15 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
       {!w && <section className="card"><p>Nothing scheduled. Recover, stretch, hydrate.</p></section>}
       {w && (
         <>
-          <div className="progress" aria-label={`${done} of ${total} sets done`}><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+          <div className="row" style={{ gap: 10 }}>
+            <div className="progress" style={{ flex: 1 }} aria-label={`${done} of ${total} sets done`}><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+            <span style={{ fontSize: 13, fontWeight: 800 }}>{done}/{total}</span>
+          </div>
+          {loggables.length > 0 && (
+            <button className={`bump${bumped ? ' on' : ''}`} onClick={bumpAll} aria-pressed={bumped}>
+              {bumped ? 'Undo +5 lb' : 'Feeling strong? +5 lb on every lift'}
+            </button>
+          )}
           {w.notes && <p className="muted">{w.notes}</p>}
           {w.blocks.map((b, bi) => (
             <section key={bi}>
@@ -111,14 +141,15 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
                           {e.sets.map((z, si) => (
                             <div key={si} className={`set-row${z.done ? ' done' : ''}`}>
                               <span className="set-n">{si + 1}</span>
-                              <input className="input num" inputMode="decimal" aria-label={`${x.name} set ${si + 1} weight`}
-                                placeholder={String(prev?.[si]?.weight ?? prev?.[0]?.weight ?? '–')}
+                              <input className="input num" inputMode="decimal" aria-label={`${x.name} set ${si + 1} weight`} placeholder="lb"
                                 value={z.weight ?? ''} onChange={(ev) => update(bi, ei, si, { weight: num(ev.target.value) })} />
-                              <input className="input num" inputMode="numeric" aria-label={`${x.name} set ${si + 1} reps`}
-                                placeholder={String(plannedReps(x) ?? '–')}
-                                value={z.reps ?? ''} onChange={(ev) => update(bi, ei, si, { reps: num(ev.target.value) })} />
+                              <div className="reps">
+                                <button aria-label={`Fewer reps, set ${si + 1}`} onClick={() => update(bi, ei, si, { reps: Math.max(0, (z.reps ?? plannedReps(x) ?? 0) - 1) })}>−</button>
+                                <span aria-live="polite">{z.reps ?? '–'}</span>
+                                <button aria-label={`More reps, set ${si + 1}`} onClick={() => update(bi, ei, si, { reps: (z.reps ?? plannedReps(x) ?? 0) + 1 })}>+</button>
+                              </div>
                               <button className={`set${z.done ? ' on' : ''}`} aria-pressed={z.done} aria-label={`Set ${si + 1} ${z.done ? 'done' : 'mark done'}`}
-                                onClick={() => toggle(bi, ei, si, prev)}>{z.done ? <CheckIcon /> : '✓'}</button>
+                                onClick={() => toggle(bi, ei, si)}><CheckIcon dark={!z.done} /></button>
                             </div>
                           ))}
                         </div>
@@ -127,7 +158,7 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
                           {e.sets.map((z, si) => (
                             <button key={si} className={`set${z.done ? ' on' : ''}`} aria-pressed={z.done}
                               aria-label={`${x.name} ${n > 1 ? `round ${si + 1}` : ''} ${z.done ? 'done' : 'not done'}`}
-                              onClick={() => toggle(bi, ei, si, null)}>
+                              onClick={() => toggle(bi, ei, si)}>
                               {z.done ? <CheckIcon /> : n > 1 ? si + 1 : 'Done'}
                             </button>
                           ))}
@@ -141,6 +172,7 @@ export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: T
           ))}
         </>
       )}
+      {party && w && <Celebration title={w.title} streak={streak} log={log} logs={logs} onClose={() => setParty(false)} />}
       {rest && (
         <div className="rest" role="timer" aria-live="polite">
           <div><div style={{ fontSize: 12, fontWeight: 700, opacity: 0.85 }}>Rest · {rest.label}</div>
@@ -434,5 +466,49 @@ export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport
         </>
       )}
     </>
+  );
+}
+
+// ---------------- Celebration ----------------
+// Ember stand-in: swap for the real Ember art from the study app.
+function Ember() {
+  return (
+    <svg className="ember" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
+      <path d="M60 10c6 22 32 32 32 58a32 32 0 0 1-64 0c0-17 12-24 12-38 8 6 12 14 12 22 6-9 8-24 8-42z" fill="#00E1FF" stroke="#0D153A" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M60 58c3 9 14 14 14 25a14 14 0 0 1-28 0c0-7 5-10 5-16 4 3 6 6 6 10 2-5 3-11 3-19z" fill="#E8FFE8" />
+      <circle cx="50" cy="72" r="4" fill="#0D153A" /><circle cx="70" cy="72" r="4" fill="#0D153A" />
+      <path d="M52 84q8 7 16 0" fill="none" stroke="#0D153A" strokeWidth="3.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const CONFETTI = Array.from({ length: 28 }, (_, i) => ({
+  left: `${(i * 37) % 100}%`, delay: `${(i % 7) * 0.12}s`, dur: `${1.8 + (i % 5) * 0.3}s`,
+  color: ['#00E1FF', '#74F9FE', '#0D153A', '#A7FFF3', '#FFD461'][i % 5], rot: `${(i * 53) % 360}deg`,
+}));
+
+function Celebration({ title, streak, log, logs, onClose }: { title: string; streak: number; log: WorkoutLog; logs: WorkoutLog[]; onClose: () => void }) {
+  const sets = Object.values(log.ex).flatMap((e) => e.sets.filter((z) => z.done));
+  const volume = sets.reduce((v, z) => v + (z.weight ?? 0) * (z.reps ?? 0), 0);
+  const hist = historyByExercise(logs.filter((l) => l.date < log.date));
+  const prs = Object.values(log.ex).filter((e) => {
+    const best = Math.max(0, ...e.sets.filter((z) => z.done).map((z) => z.weight ?? 0));
+    const before = Math.max(0, ...(hist.get(e.name) ?? []).map((s) => s.best));
+    return best > 0 && best > before && (hist.get(e.name)?.length ?? 0) > 0;
+  }).map((e) => e.name);
+  return (
+    <div className="party" role="dialog" aria-modal="true" aria-labelledby="party-h">
+      {CONFETTI.map((c, i) => <span key={i} className="confetti" style={{ left: c.left, animationDelay: c.delay, animationDuration: c.dur, background: c.color, rotate: c.rot }} />)}
+      <Ember />
+      <h2 id="party-h" style={{ fontSize: 30, fontWeight: 800, textAlign: 'center' }}>Yay! Workout done.</h2>
+      <p style={{ textAlign: 'center', fontWeight: 600 }}>{title} is in the books.</p>
+      <div className={volume ? 'grid3' : 'grid2'} style={{ width: '100%' }}>
+        <div className="stat"><span>{streak}</span><small>Day streak</small></div>
+        <div className="stat"><span>{sets.length}</span><small>Sets done</small></div>
+        {volume > 0 && <div className="stat"><span>{volume >= 1000 ? `${Math.round(volume / 100) / 10}k` : volume}</span><small>lb lifted</small></div>}
+      </div>
+      {prs.length > 0 && <p className="pr">New best: {prs.join(', ')}</p>}
+      <button className="btn dark" style={{ width: '100%' }} onClick={onClose}>Done</button>
+    </div>
   );
 }

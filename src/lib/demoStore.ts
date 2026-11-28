@@ -152,9 +152,9 @@ export const demoStore: Store = {
   },
   async allLogs() {
     const db = load(); const i = ident();
-    if (!db.seeded?.includes(i.userId)) { // sample history so Progress has something to show
+    if (!db.seeded?.includes(i.userId + ':v3')) { // sample history so Progress has something to show
       db.logs = [...(db.logs ?? []), ...sampleHistory().map((l) => ({ ...l, user_id: i.userId }))];
-      db.seeded = [...(db.seeded ?? []), i.userId]; save(db);
+      db.seeded = [...(db.seeded ?? []), i.userId + ':v3']; save(db);
     }
     return load().logs!.filter((x) => x.user_id === i.userId).map(({ user_id: _u, ...l }) => l).sort((a, b) => a.date.localeCompare(b.date));
   },

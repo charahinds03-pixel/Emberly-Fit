@@ -162,3 +162,32 @@ export function doctorNote(list: PainReport[]) {
     ].filter(Boolean).join('\n')),
     '', 'Every entry:', painToCsv(list)].join('\n');
 }
+
+// ---------- Streak ----------
+const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** A planned day counts once at least half its sets are ticked. */
+export function dayDone(w: WorkoutDay, log: WorkoutLog | undefined) {
+  const planned = w.blocks.reduce((s, b) => s + b.exercises.reduce((t, x) => t + setCount(x), 0), 0);
+  const done = Object.values(log?.ex ?? {}).reduce((s, e) => s + e.sets.filter((z) => z.done).length, 0);
+  return planned > 0 && done * 2 >= planned;
+}
+
+/** Days in a row you followed the plan. Rest days count. Today only adds once it's done. */
+export function streakDays(plan: TrainingPlan, logs: WorkoutLog[], now = new Date()) {
+  const byDate = new Map(logs.map((l) => [l.date, l]));
+  const earliest = logs.reduce((m, l) => (l.date < m ? l.date : m), isoDate(now));
+  let n = 0;
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayW = dayOf(plan, todayKey(d), d);
+  if (!todayW || dayDone(todayW, byDate.get(isoDate(d)))) n++;
+  for (let i = 0; i < 400; i++) {
+    d.setDate(d.getDate() - 1);
+    const key = isoDate(d);
+    if (key < earliest) break;
+    const w = dayOf(plan, todayKey(d), d);
+    if (w && !dayDone(w, byDate.get(key))) break;
+    n++;
+  }
+  return n;
+}

@@ -21,10 +21,11 @@ button { cursor: pointer; }
 h1, h2, h3, p { margin: 0; }
 
 .app { max-width: 480px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
-.topbar { padding: calc(env(safe-area-inset-top) + 16px) 20px 14px; background: var(--seafoam); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.topbar { position: sticky; top: 0; z-index: 4; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: var(--seafoam); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-2); }
-.hh-name { font-size: 17px; font-weight: 800; }
-.content { flex: 1; padding: 18px 20px 190px; display: flex; flex-direction: column; gap: 14px; }
+.hh-name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.streak-mini { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.content { flex: 1; padding: 16px 16px 190px; display: flex; flex-direction: column; gap: 14px; }
 .title { font-size: 24px; font-weight: 800; }
 .muted { color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 
@@ -89,11 +90,10 @@ textarea.input { min-height: 120px; resize: vertical; line-height: 1.5; }
 .hero { font-size: 32px; line-height: 1.12; font-weight: 800; }
 .banner { background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; text-align: center; padding: 6px 12px; }
 
-/* Eat / Train toggle */
-.mode { display: grid; grid-template-columns: 1fr 1fr; background: #fff; border-radius: 999px; padding: 4px; border: 1.5px solid var(--ink); margin: 0 20px; }
-.mode button { min-height: 40px; border: 0; border-radius: 999px; background: transparent; font-weight: 800; font-size: 14px; }
+/* Eat / Train toggle: small pill in the header */
+.mode { display: grid; grid-template-columns: 1fr 1fr; flex: none; background: rgba(255,255,255,.7); border-radius: 999px; padding: 3px; border: 1px solid var(--line); }
+.mode button { min-height: 34px; min-width: 56px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; font-weight: 800; font-size: 13px; }
 .mode button.on { background: var(--ink); color: #fff; }
-.mode-wrap { background: var(--seafoam); padding-bottom: 14px; }
 
 /* Train */
 .progress { height: 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); overflow: hidden; }
@@ -123,3 +123,22 @@ textarea.input { min-height: 120px; resize: vertical; line-height: 1.5; }
 .sheet-bg { position: fixed; inset: 0; background: rgba(13, 21, 58, .45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--mint); width: 100%; max-width: 480px; max-height: 92dvh; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 20px 20px calc(env(safe-area-inset-bottom) + 20px); display: flex; flex-direction: column; gap: 14px; }
 .warn { background: #fff4d6; border: 1px solid #f0c95c; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.4; }
+
+/* Reps stepper + bump */
+.set-head, .set-row { grid-template-columns: 26px minmax(0, 1fr) 118px 50px; }
+.reps { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; height: 48px; border: 1.5px solid var(--line); border-radius: 12px; background: #fbfffd; overflow: hidden; }
+.reps button { height: 100%; border: 0; background: var(--mint); font-size: 20px; font-weight: 800; }
+.reps span { text-align: center; font-size: 18px; font-weight: 800; }
+.set-row.done .reps { background: var(--seafoam); border-color: var(--seafoam); }
+.set-row .set { min-width: 50px; }
+.bump { min-height: 44px; border-radius: 14px; border: 1.5px dashed var(--ink); background: transparent; font-weight: 800; font-size: 14px; }
+.bump.on { background: var(--ink); color: #fff; border-style: solid; }
+
+/* Celebration */
+.party { position: fixed; inset: 0; z-index: 30; background: var(--seafoam); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; overflow: hidden; max-width: 480px; margin: 0 auto; }
+.ember { animation: hop 0.9s ease-in-out infinite alternate; }
+@keyframes hop { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-14px) rotate(4deg); } }
+.confetti { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 3px; animation: fall linear infinite; }
+@keyframes fall { to { transform: translateY(110dvh) rotate(540deg); } }
+.pr { background: #fff; border: 2px solid var(--ink); border-radius: 999px; padding: 8px 16px; font-weight: 800; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .ember, .confetti { animation: none; } .confetti { display: none; } }

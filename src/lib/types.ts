@@ -58,7 +58,7 @@ export type TrainingPlan = {
 };
 export type SetEntry = { done: boolean; weight?: number | null; reps?: number | null };
 /** One day's training. Keyed by "block.exercise"; name is stored so history survives plan changes. */
-export type WorkoutLog = { date: string; ex: Record<string, { name: string; unit?: string; sets: SetEntry[] }> };
+export type WorkoutLog = { date: string; ex: Record<string, { name: string; unit?: string; sets: SetEntry[] }>; bump?: boolean };
 
 export type PainReport = {
   id: string;

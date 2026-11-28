@@ -1,25 +1,35 @@
-import type { WorkoutLog } from '../lib/types';
-import { mondayOf } from './samplePlan';
+import type { DayKey, WorkoutLog } from '../lib/types';
+import { DAY_KEYS } from '../lib/types';
+import { isLoggable, plannedReps, setCount } from '../lib/training';
+import { SAMPLE_PLAN, mondayOf } from './samplePlan';
 
-/** Ten weeks of made-up Tue/Thu/Sun sessions so the Progress screen has data in demo mode. */
+// Made-up history so the demo has progress charts and a streak.
+const START: Record<string, [number, number]> = { 'Goblet squat': [20, 35], 'Leg press': [90, 140], 'Romanian deadlift': [30, 50], 'Band row': [0, 0] };
+
 export function sampleHistory(): WorkoutLog[] {
   const out: WorkoutLog[] = [];
-  const [y, m, dd] = mondayOf().split('-').map(Number);
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  for (let w = 10; w >= 1; w--) {
-    const p = (10 - w) / 9; // 0 → 1 progress
-    for (const [offset, kind] of [[1, 'tt'], [3, 'tt'], [6, 'sun']] as const) { // Tue, Thu, Sun
-      const d = new Date(y, m - 1, dd - w * 7 + offset);
-      const sets = (wt: number, reps: number, n = 3) => Array.from({ length: n }, () => ({ done: true, weight: wt, reps }));
-      out.push({
-        date: iso(d),
-        ex: kind === 'tt'
-          ? { '1.1': { name: 'Goblet squat', unit: 'lb', sets: sets(Math.round(20 + p * 15), 10) },
-              '1.2': { name: 'Band row', unit: 'lb', sets: sets(0, 12) } }
-          : { '1.0': { name: 'Leg press', unit: 'lb', sets: sets(Math.round((90 + p * 50) / 5) * 5, 10) },
-              '1.1': { name: 'Romanian deadlift', unit: 'lb', sets: sets(Math.round((30 + p * 20) / 5) * 5, 8) } },
-      });
-    }
+  const [y, m, d] = mondayOf().split('-').map(Number);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  for (let w = 10; w >= 0; w--) {
+    const p = (10 - w) / 10;
+    DAY_KEYS.forEach((k: DayKey, i) => {
+      const date = new Date(y, m - 1, d - w * 7 + i);
+      if (date >= today) return;
+      if (w === 2 && k === 'wed') return; // one missed day, so the streak starts after it
+      const day = SAMPLE_PLAN.weeks[0][k];
+      if (!day) return;
+      const ex: WorkoutLog['ex'] = {};
+      day.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => {
+        const r = START[x.name];
+        const weight = r ? Math.round((r[0] + (r[1] - r[0]) * p) / 5) * 5 : null;
+        ex[`${k}:${bi}.${ei}`] = {
+          name: x.name, unit: 'lb',
+          sets: Array.from({ length: setCount(x) }, () => (isLoggable(x) ? { done: true, weight, reps: plannedReps(x) } : { done: true })),
+        };
+      }));
+      out.push({ date: iso(date), ex });
+    });
   }
   return out;
 }

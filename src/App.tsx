@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { store } from './lib/store';
 import type { DayKey, GroceryItem, Household, Invite, Me, Member, PainReport, PlanEntry, Recipe, TrainingPlan, WorkoutLog } from './lib/types';
 import { TodayTab, WeekTab, PlansTab, ProgressTab, PainTab, PainSheet } from './components/Train';
-import { todayKey } from './lib/training';
+import { streakDays, todayKey } from './lib/training';
 import { Onboarding, SignIn } from './components/Onboarding';
-import { HouseholdTab, avatarStyle, initials } from './components/HouseholdTab';
+import { HouseholdTab } from './components/HouseholdTab';
 import { RecipesTab } from './components/RecipesTab';
 import { PlanTab } from './components/PlanTab';
 import { GroceriesTab } from './components/GroceriesTab';
 import { GlobeTab } from './components/GlobeTab';
-import { BookIcon, CalIcon, CartIcon, ChartIcon, GlobeIcon, HomeIcon, ListIcon, PulseIcon, TodayIcon, UploadIcon } from './components/Icons';
+import { Flame, BookIcon, CalIcon, CartIcon, ChartIcon, GlobeIcon, HomeIcon, ListIcon, PulseIcon, TodayIcon, UploadIcon } from './components/Icons';
 
 type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home' | 'today' | 'week' | 'plans' | 'progress' | 'pain';
 type Mode = 'eat' | 'train';
@@ -93,24 +93,22 @@ export default function App() {
 
   const myName = me.name;
   const activePlan = plans.find((p) => p.active) ?? plans[0] ?? null;
+  const streak = activePlan ? streakDays(activePlan, logs) : 0;
   return (
     <div className="app">
-      {store.mode === 'demo' && <div className="banner">Demo mode · data stays in this browser</div>}
       <header className="topbar">
-        <div>
-          <div className="eyebrow">Household</div>
-          <div className="hh-name">{hh.name}</div>
+        <div className="row" style={{ gap: 10, minWidth: 0 }}>
+          <Flame size={30} />
+          <div style={{ minWidth: 0 }}>
+            <div className="hh-name">{mode === 'train' ? `Hey ${myName}` : hh.name}</div>
+            {mode === 'train' && streak > 0 && <div className="streak-mini">{streak}-day streak</div>}
+          </div>
         </div>
-        <div className="avatars" aria-label={`${data.members.length} members`}>
-          {data.members.map((m, i) => <span key={m.user_id} className="avatar" style={avatarStyle(i)} title={m.display_name}>{initials(m.display_name)}</span>)}
-        </div>
-      </header>
-      <div className="mode-wrap">
         <div className="mode" role="tablist" aria-label="Mode">
           <button role="tab" aria-selected={mode === 'eat'} className={mode === 'eat' ? 'on' : ''} onClick={() => setMode('eat')}>Eat</button>
           <button role="tab" aria-selected={mode === 'train'} className={mode === 'train' ? 'on' : ''} onClick={() => setMode('train')}>Train</button>
         </div>
-      </div>
+      </header>
 
       <main className="content">
         {tab === 'home' && <HouseholdTab household={hh} members={data.members} invites={data.invites} meId={me.userId} toast={toast}
@@ -119,7 +117,7 @@ export default function App() {
         {tab === 'plan' && <PlanTab hid={hh.id} plan={data.plan} recipes={data.recipes} members={data.members} toast={toast} />}
         {tab === 'groceries' && <GroceriesTab hid={hh.id} items={data.groceries} myName={myName} />}
         {tab === 'globe' && <GlobeTab hid={hh.id} plan={data.plan} toast={toast} />}
-        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} logs={logs} onLogged={loadLogs} onPain={(exercise) => setPainFor({ exercise })} />}
+        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} logs={logs} streak={streak} onLogged={loadLogs} onPain={(exercise) => setPainFor({ exercise })} />}
         {tab === 'progress' && <ProgressTab logs={logs} toast={toast} />}
         {tab === 'pain' && <PainTab reports={pain} reload={loadPain} onNew={() => setPainFor({})} toast={toast} />}
         {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} />}
