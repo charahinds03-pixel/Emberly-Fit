@@ -80,6 +80,8 @@ export type PainReport = {
   intensity: number;     // 1-10
   exercise?: string;     // what you were doing
   notes?: string;
+  photo?: string;        // small JPEG data URL, private to the user
+  marks?: { x: number; y: number }[]; // tapped pain spots on the photo, as % of width/height
 };
 
 export interface Store {

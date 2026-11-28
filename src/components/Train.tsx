@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { store } from '../lib/store';
 import { DAY_KEYS, type DayKey, type PainReport, type SetEntry, type TrainingPlan, type WorkoutLog } from '../lib/types';
-import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, crunchOptions, dateOf, dayOf, daysUntilStart, startLabel, describe, doctorNote, elapsedSec, exKey, fmtClock, fmtMinutes, fullMinutes, hasMoves, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, pauseTimer, plannedReps, resetWeek, scaleDay, setCount, sourceDay, startTimer, swapDays, todayKey, weekIndex } from '../lib/training';
+import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, compressPhoto, crunchOptions, dateOf, dayOf, daysUntilStart, startLabel, describe, doctorNote, elapsedSec, exKey, fmtClock, fmtMinutes, fullMinutes, hasMoves, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, pauseTimer, plannedReps, resetWeek, scaleDay, setCount, sourceDay, startTimer, swapDays, todayKey, weekIndex } from '../lib/training';
 import { CheckIcon } from './Icons';
 import { Ember, EMBER_MOOD_LABEL, emberMood } from './Ember';
 
@@ -526,10 +526,22 @@ export function ProgressTab({ logs, toast }: { logs: WorkoutLog[]; toast: (m: st
 const AREAS = ['Neck', 'Shoulder', 'Upper back', 'Lower back', 'Chest', 'Elbow', 'Wrist / hand', 'Hip', 'Glute', 'Groin', 'Hamstring', 'Quad', 'Knee', 'Calf', 'Shin', 'Ankle / foot', 'Other'];
 const FEELS = ['Pinch', 'Ache', 'Sharp', 'Burning', 'Tight', 'Numb / tingling'];
 
+/** A pain photo with the tapped spots drawn on top. Pass onTap to make it markable. */
+function PainPhoto({ src, marks = [], onTap, style }: { src: string; marks?: PainReport['marks']; onTap?: (x: number, y: number) => void; style?: React.CSSProperties }) {
+  return (
+    <div className="pain-photo" style={style}
+      onClick={onTap ? (e) => { const r = e.currentTarget.getBoundingClientRect(); onTap(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100); } : undefined}>
+      <img src={src} alt="Where it hurts" draggable={false} />
+      {marks.map((m, i) => <span key={i} className="pain-mark" style={{ left: `${m.x}%`, top: `${m.y}%` }} aria-hidden="true" />)}
+    </div>
+  );
+}
+
 export function PainSheet({ exercise, onClose, onSaved }: { exercise?: string; onClose: () => void; onSaved: () => void }) {
   const today = dateOf(todayKey());
   const [p, setP] = useState<PainReport>({ id: crypto.randomUUID(), date: today, area: '', side: 'center', feel: '', intensity: 4, exercise, notes: '' });
-  const set = (patch: Partial<PainReport>) => setP({ ...p, ...patch });
+  const set = (patch: Partial<PainReport>) => setP((cur) => ({ ...cur, ...patch }));
+  const [photoBusy, setPhotoBusy] = useState(false);
   const ready = p.area && p.feel;
   return (
     <div className="sheet-bg" onClick={onClose}>
@@ -558,6 +570,33 @@ export function PainSheet({ exercise, onClose, onSaved }: { exercise?: string; o
         </div>
         <label htmlFor="pn">Notes</label>
         <input id="pn" className="input" value={p.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="e.g. on the way down, went away after 10 min" />
+        <div>
+          <label>Photo of the spot <span className="muted" style={{ fontWeight: 500 }}>(optional, only you can see it)</span></label>
+          {p.photo ? (
+            <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
+              <PainPhoto src={p.photo} marks={p.marks} onTap={(x, y) => {
+                const marks = p.marks ?? [];
+                const near = marks.findIndex((m) => Math.hypot(m.x - x, m.y - y) < 6);
+                set({ marks: near >= 0 ? marks.filter((_, i) => i !== near) : [...marks, { x, y }] });
+              }} />
+              <p className="muted" style={{ fontSize: 13 }}>Tap the photo to mark exactly where it hurts. Tap a mark to remove it.</p>
+              <div className="row" style={{ gap: 8 }}>
+                {!!p.marks?.length && <button type="button" className="btn small soft" onClick={() => set({ marks: [] })}>Clear marks</button>}
+                <button type="button" className="btn small soft" onClick={() => set({ photo: undefined, marks: undefined })}>Remove photo</button>
+              </div>
+            </div>
+          ) : (
+            <label className="btn soft" style={{ display: 'grid', placeItems: 'center', marginTop: 6, color: 'var(--ink)', fontSize: 15 }}>
+              {photoBusy ? 'Adding photo…' : 'Add photo'}
+              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async (e) => {
+                const f = e.target.files?.[0]; e.target.value = '';
+                if (!f) return;
+                setPhotoBusy(true);
+                try { set({ photo: await compressPhoto(f), marks: [] }); } catch (x) { alert((x as Error).message); } finally { setPhotoBusy(false); }
+              }} />
+            </label>
+          )}
+        </div>
         {p.intensity >= 7 && <p className="warn">If pain is severe, came on suddenly, or comes with numbness, weakness or swelling, stop training and get it checked.</p>}
         <button className="btn" type="submit" disabled={!ready}>Save report</button>
       </form>
@@ -568,6 +607,7 @@ export function PainSheet({ exercise, onClose, onSaved }: { exercise?: string; o
 export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport[]; reload: () => void; onNew: () => void; toast: (m: string) => void }) {
   const summary = painSummary(reports);
   const [armed, setArmed] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<PainReport | null>(null);
   return (
     <>
       <div className="row between">
@@ -596,6 +636,11 @@ export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport
           <section className="card" style={{ padding: '4px 16px', gap: 0 }}>
             {reports.map((r) => (
               <div key={r.id} className="list-item" style={{ alignItems: 'flex-start' }}>
+                {r.photo && (
+                  <button className="pain-thumb" onClick={() => setViewing(r)} aria-label={`View photo from ${r.date}`}>
+                    <PainPhoto src={r.photo} marks={r.marks} />
+                  </button>
+                )}
                 <div style={{ flex: 1, fontSize: 14 }}>
                   <div style={{ fontWeight: 700 }}>{r.date} · {r.area}{r.side !== 'center' ? ` (${r.side})` : ''} · {r.intensity}/10</div>
                   <div className="muted" style={{ fontSize: 13 }}>{[r.feel, r.exercise && `during ${r.exercise}`, r.notes].filter(Boolean).join(' · ')}</div>
@@ -608,6 +653,18 @@ export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport
             ))}
           </section>
         </>
+      )}
+      {viewing?.photo && (
+        <div className="sheet-bg" onClick={() => setViewing(null)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Pain photo" onClick={(e) => e.stopPropagation()}>
+            <div className="row between">
+              <strong>{viewing.date} · {viewing.area}{viewing.side !== 'center' ? ` (${viewing.side})` : ''} · {viewing.intensity}/10</strong>
+              <button className="link" onClick={() => setViewing(null)}>Close</button>
+            </div>
+            <PainPhoto src={viewing.photo} marks={viewing.marks} />
+            <p className="muted" style={{ fontSize: 13 }}>{[viewing.feel, viewing.exercise && `during ${viewing.exercise}`, viewing.notes].filter(Boolean).join(' · ')}</p>
+          </div>
+        </div>
       )}
     </>
   );

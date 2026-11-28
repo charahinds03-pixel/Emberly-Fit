@@ -301,6 +301,7 @@ export function painSummary(list: PainReport[]) {
       max: Math.max(...items.map((i) => i.intensity)),
       feels: [...new Set(items.map((i) => i.feel))],
       triggers: [...ex.entries()].sort((a, b) => b[1] - a[1]),
+      photos: items.filter((i) => i.photo).length,
     };
   }).sort((a, b) => b.last.localeCompare(a.last));
 }
@@ -313,6 +314,7 @@ export function doctorNote(list: PainReport[]) {
       `${x.area}: ${x.count} report${x.count === 1 ? '' : 's'} between ${x.first} and ${x.last}`,
       `  Feels like: ${x.feels.join(', ')}. Average intensity ${x.avg}/10, worst ${x.max}/10.`,
       x.triggers.length ? `  Happened during: ${x.triggers.map(([e, n]) => `${e} (${n}x)`).join(', ')}` : '',
+      x.photos ? `  ${x.photos} photo${x.photos === 1 ? '' : 's'} of the spot saved in the app` : '',
     ].filter(Boolean).join('\n')),
     '', 'Every entry:', painToCsv(list)].join('\n');
 }
@@ -346,4 +348,20 @@ export function streakDays(plan: TrainingPlan, logs: WorkoutLog[], now = new Dat
     n++;
   }
   return n;
+}
+
+// ---------- Pain photos ----------
+/** Shrinks a camera photo to a small JPEG data URL (fits easily in a Firestore doc). */
+export async function compressPhoto(file: File, maxSide = 1000): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't read that photo.")); i.src = url; });
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    let q = 0.75, out = c.toDataURL('image/jpeg', q);
+    while (out.length > 400_000 && q > 0.35) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
 }

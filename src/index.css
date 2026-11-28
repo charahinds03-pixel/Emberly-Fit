@@ -358,3 +358,11 @@ html[data-covered] body *:not([data-cover], [data-cover] *) { animation-play-sta
 @media (prefers-reduced-motion: reduce) { .ember-float, .ember-flame-flow, .ember-mid-flow, .ember-core-flow, .ember-spark-left, .ember-spark-right, .ember-glow-pulse { animation: none; } }
 .streak-card { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px 6px 8px; }
 .timer-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+
+.pain-photo { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; border-radius: 14px; overflow: hidden; line-height: 0; cursor: crosshair; }
+.pain-photo img { display: block; width: auto; max-width: 100%; max-height: 60vh; user-select: none; }
+.pain-mark { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid #fff; background: rgba(229, 57, 53, 0.55); box-shadow: 0 0 0 2px #e53935, 0 2px 6px rgba(0,0,0,.35); pointer-events: none; }
+.pain-thumb { height: 56px; min-width: 40px; flex: none; padding: 0; border: 0; border-radius: 10px; overflow: hidden; margin-right: 10px; background: var(--line); display: grid; place-items: center; }
+.pain-thumb .pain-photo { border-radius: 0; cursor: pointer; }
+.pain-thumb .pain-photo img { height: 56px; max-height: none; }
+.pain-thumb .pain-mark { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-width: 2px; box-shadow: 0 0 0 1px #e53935; }
