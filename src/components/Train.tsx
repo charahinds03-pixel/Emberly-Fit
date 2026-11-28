@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { store } from '../lib/store';
 import { DAY_KEYS, type DayKey, type PainReport, type SetEntry, type TrainingPlan, type WorkoutLog } from '../lib/types';
-import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, describe, doctorNote, exKey, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, plannedReps, setCount, todayKey, weekIndex } from '../lib/training';
+import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, daysUntilStart, startLabel, describe, doctorNote, exKey, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, plannedReps, setCount, todayKey, weekIndex } from '../lib/training';
 import { CheckIcon } from './Icons';
 import { Ember, EMBER_MOOD_LABEL, emberMood } from './Ember';
 
@@ -93,7 +93,16 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
           </button>
         ))}
       </div>
-      {isToday && (
+      {daysUntilStart(plan) > 0 && (
+        <div className="streak-card">
+          <Ember mood="kindling" size={44} interactive animate />
+          <div style={{ minWidth: 0 }}>
+            <strong>{plan.name} starts {startLabel(plan)}</strong>
+            <div className="muted" style={{ fontSize: 13 }}>Here's week 1 so you can look ahead. Tap a day.</div>
+          </div>
+        </div>
+      )}
+      {isToday && daysUntilStart(plan) <= 0 && (
         <div className="streak-card">
           <Ember mood={emberMood(streak, done * 2 >= total && total > 0)} size={44} interactive animate />
           <div style={{ minWidth: 0 }}>
@@ -103,7 +112,7 @@ export function TodayTab({ plan, day, setDay, toast, logs, streak, onLogged, onP
         </div>
       )}
       <div>
-        <div className="eyebrow">{isToday ? 'Today' : DAY_NAMES[day]} · week {weekIndex(plan) + 1} of {plan.weeks.length}</div>
+        <div className="eyebrow">{isToday ? 'Today' : DAY_NAMES[day]} · week {weekIndex(plan) + 1} of {plan.weeks.length}{daysUntilStart(plan) > 0 ? ' (preview)' : ''}</div>
         <h1 className="title">{w ? w.title : 'Rest day'}</h1>
         {w && <p className="muted">{[w.focus, w.minutes && `${w.minutes} min`].filter(Boolean).join(' · ')}</p>}
       </div>
@@ -232,7 +241,7 @@ export function WeekTab({ plan, openDay }: { plan: TrainingPlan | null; openDay:
 }
 
 // ---------------- Plans ----------------
-export function PlansTab({ plans, reload, toast }: { plans: TrainingPlan[]; reload: () => void; toast: (m: string) => void }) {
+export function PlansTab({ plans, reload, toast, onImported }: { plans: TrainingPlan[]; reload: () => void; toast: (m: string) => void; onImported?: () => void }) {
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
   const [armed, setArmed] = useState<string | null>(null);
@@ -242,7 +251,9 @@ export function PlansTab({ plans, reload, toast }: { plans: TrainingPlan[]; relo
     try {
       const p = parsePlan(t);
       await store.savePlan({ ...p, id: crypto.randomUUID(), active: true });
-      setText(''); reload(); toast(`Imported "${p.name}". It's now your active plan.`);
+      setText(''); reload();
+      onImported?.();
+      toast(`Imported "${p.name}". It's now your active plan.`);
     } catch (x) { setErr((x as Error).message); }
   };
 
@@ -283,7 +294,7 @@ export function PlansTab({ plans, reload, toast }: { plans: TrainingPlan[]; relo
           <button className="btn" style={{ flex: 1 }} disabled={!text.trim()} onClick={() => importText(text)}>Import</button>
           <label className="btn ghost" style={{ display: 'grid', placeItems: 'center', color: 'var(--ink)', fontSize: 15 }}>
             Upload file
-            <input type="file" accept=".json,application/json,text/plain" style={{ display: 'none' }}
+            <input type="file" style={{ display: 'none' }}
               onChange={async (e) => { const f = e.target.files?.[0]; if (f) await importText(await f.text()); e.target.value = ''; }} />
           </label>
         </div>
