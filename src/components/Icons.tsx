@@ -12,3 +12,5 @@ export const Flame = ({ size = 34 }: { size?: number }) => (
 export const TodayIcon = () => (<svg {...base}><path d="M6 4v16M18 4v16M3 8v8M21 8v8M6 12h12" /></svg>);
 export const ListIcon = () => (<svg {...base}><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>);
 export const UploadIcon = () => (<svg {...base}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>);
+export const ChartIcon = () => (<svg {...base}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>);
+export const PulseIcon = () => (<svg {...base}><path d="M3 12h4l2-5 4 10 2-5h6" /></svg>);

@@ -56,7 +56,20 @@ export type TrainingPlan = {
   notes?: string;
   active: boolean;
 };
-export type WorkoutLog = { date: string; done: Record<string, boolean[]> };
+export type SetEntry = { done: boolean; weight?: number | null; reps?: number | null };
+/** One day's training. Keyed by "block.exercise"; name is stored so history survives plan changes. */
+export type WorkoutLog = { date: string; ex: Record<string, { name: string; unit?: string; sets: SetEntry[] }> };
+
+export type PainReport = {
+  id: string;
+  date: string;          // YYYY-MM-DD
+  area: string;          // "Lower back"
+  side: 'left' | 'right' | 'both' | 'center';
+  feel: string;          // pinch, ache, sharp, burning, tight, numb
+  intensity: number;     // 1-10
+  exercise?: string;     // what you were doing
+  notes?: string;
+};
 
 export interface Store {
   mode: 'demo' | 'cloud';
@@ -84,6 +97,10 @@ export interface Store {
   deletePlan(id: string): Promise<void>;
   getLog(date: string): Promise<WorkoutLog>;
   setLog(log: WorkoutLog): Promise<void>;
+  allLogs(): Promise<WorkoutLog[]>;
+  painReports(): Promise<PainReport[]>;
+  addPain(p: PainReport): Promise<void>;
+  deletePain(id: string): Promise<void>;
   /** Calls back whenever shared data changes (another phone, another tab). */
   subscribe(hid: string, cb: () => void): () => void;
 }

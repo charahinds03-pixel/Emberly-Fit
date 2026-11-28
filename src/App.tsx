@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { store } from './lib/store';
-import type { DayKey, GroceryItem, Household, Invite, Me, Member, PlanEntry, Recipe, TrainingPlan } from './lib/types';
-import { TodayTab, WeekTab, PlansTab } from './components/Train';
+import type { DayKey, GroceryItem, Household, Invite, Me, Member, PainReport, PlanEntry, Recipe, TrainingPlan, WorkoutLog } from './lib/types';
+import { TodayTab, WeekTab, PlansTab, ProgressTab, PainTab, PainSheet } from './components/Train';
 import { todayKey } from './lib/training';
 import { Onboarding, SignIn } from './components/Onboarding';
 import { HouseholdTab, avatarStyle, initials } from './components/HouseholdTab';
@@ -9,9 +9,9 @@ import { RecipesTab } from './components/RecipesTab';
 import { PlanTab } from './components/PlanTab';
 import { GroceriesTab } from './components/GroceriesTab';
 import { GlobeTab } from './components/GlobeTab';
-import { BookIcon, CalIcon, CartIcon, GlobeIcon, HomeIcon, ListIcon, TodayIcon, UploadIcon } from './components/Icons';
+import { BookIcon, CalIcon, CartIcon, ChartIcon, GlobeIcon, HomeIcon, ListIcon, PulseIcon, TodayIcon, UploadIcon } from './components/Icons';
 
-type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home' | 'today' | 'week' | 'plans';
+type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home' | 'today' | 'week' | 'plans' | 'progress' | 'pain';
 type Mode = 'eat' | 'train';
 type Data = { members: Member[]; invites: Invite[]; recipes: Recipe[]; plan: PlanEntry[]; groceries: GroceryItem[] };
 const EMPTY: Data = { members: [], invites: [], recipes: [], plan: [], groceries: [] };
@@ -28,8 +28,9 @@ const TABS: Record<Mode, TabDef[]> = {
   train: [
     { id: 'today', label: 'Today', Icon: TodayIcon },
     { id: 'week', label: 'Week', Icon: ListIcon },
+    { id: 'progress', label: 'Progress', Icon: ChartIcon },
+    { id: 'pain', label: 'Pain log', Icon: PulseIcon },
     { id: 'plans', label: 'Plans', Icon: UploadIcon },
-    { id: 'home', label: 'Home', Icon: HomeIcon },
   ],
 };
 const savedMode = (): Mode => { try { return localStorage.getItem('ehw-mode') === 'train' ? 'train' : 'eat'; } catch { return 'eat'; } };
@@ -47,7 +48,12 @@ export default function App() {
     setModeState(m); setTab(m === 'train' ? 'today' : 'recipes');
     try { localStorage.setItem('ehw-mode', m); } catch { /* ignore */ }
   };
+  const [logs, setLogs] = useState<WorkoutLog[]>([]);
+  const [pain, setPain] = useState<PainReport[]>([]);
+  const [painFor, setPainFor] = useState<{ exercise?: string } | null>(null);
   const loadPlans = useCallback(() => { void store.plans().then(setPlans); }, []);
+  const loadLogs = useCallback(() => { void store.allLogs().then(setLogs); }, []);
+  const loadPain = useCallback(() => { void store.painReports().then(setPain); }, []);
   const [msg, setMsg] = useState('');
   const timer = useRef<number | undefined>(undefined);
 
@@ -69,7 +75,7 @@ export default function App() {
     setData({ members, invites, recipes, plan, groceries });
   }, []);
 
-  useEffect(() => { if (hh) loadPlans(); }, [hh, loadPlans]);
+  useEffect(() => { if (hh) { loadPlans(); loadLogs(); loadPain(); } }, [hh, loadPlans, loadLogs, loadPain]);
 
   useEffect(() => {
     if (!hh) return;
@@ -113,7 +119,9 @@ export default function App() {
         {tab === 'plan' && <PlanTab hid={hh.id} plan={data.plan} recipes={data.recipes} members={data.members} toast={toast} />}
         {tab === 'groceries' && <GroceriesTab hid={hh.id} items={data.groceries} myName={myName} />}
         {tab === 'globe' && <GlobeTab hid={hh.id} plan={data.plan} toast={toast} />}
-        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} />}
+        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} logs={logs} onLogged={loadLogs} onPain={(exercise) => setPainFor({ exercise })} />}
+        {tab === 'progress' && <ProgressTab logs={logs} toast={toast} />}
+        {tab === 'pain' && <PainTab reports={pain} reload={loadPain} onNew={() => setPainFor({})} toast={toast} />}
         {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} />}
         {tab === 'plans' && <PlansTab plans={plans} reload={loadPlans} toast={toast} />}
       </main>
@@ -125,6 +133,7 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {painFor && <PainSheet exercise={painFor.exercise} onClose={() => setPainFor(null)} onSaved={() => { setPainFor(null); loadPain(); toast('Pain logged. See it anytime in Pain log.'); }} />}
       {msg && <div className="toast" role="status">{msg}</div>}
     </div>
   );

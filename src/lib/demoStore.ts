@@ -1,7 +1,8 @@
 // Demo mode: everything lives in this browser's localStorage.
 // Each tab gets its own identity (sessionStorage), so open two tabs to test
 // invites and live sync without any backend.
-import type { GroceryItem, Household, Invite, Member, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
+import type { GroceryItem, Household, Invite, Member, PainReport, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
+import { sampleHistory } from '../data/sampleHistory';
 import { SAMPLE_PLAN } from '../data/samplePlan';
 import { mergeGroceries } from './scale';
 
@@ -15,6 +16,8 @@ type DB = {
   groceries: Row<GroceryItem>[];
   plans?: (TrainingPlan & { user_id: string })[];
   logs?: (WorkoutLog & { user_id: string })[];
+  pain?: (PainReport & { user_id: string })[];
+  seeded?: string[];
 };
 
 const KEY = 'ehw-demo-db';
@@ -140,13 +143,27 @@ export const demoStore: Store = {
   async getLog(date) {
     const i = ident();
     const l = load().logs?.find((x) => x.user_id === i.userId && x.date === date);
-    return l ? { date: l.date, done: l.done } : { date, done: {} };
+    return l ? { date: l.date, ex: l.ex ?? {} } : { date, ex: {} };
   },
   async setLog(log) {
     const db = load(); const i = ident();
     db.logs = [...(db.logs ?? []).filter((x) => !(x.user_id === i.userId && x.date === log.date)), { ...log, user_id: i.userId }];
     save(db);
   },
+  async allLogs() {
+    const db = load(); const i = ident();
+    if (!db.seeded?.includes(i.userId)) { // sample history so Progress has something to show
+      db.logs = [...(db.logs ?? []), ...sampleHistory().map((l) => ({ ...l, user_id: i.userId }))];
+      db.seeded = [...(db.seeded ?? []), i.userId]; save(db);
+    }
+    return load().logs!.filter((x) => x.user_id === i.userId).map(({ user_id: _u, ...l }) => l).sort((a, b) => a.date.localeCompare(b.date));
+  },
+  async painReports() {
+    const i = ident();
+    return (load().pain ?? []).filter((x) => x.user_id === i.userId).map(({ user_id: _u, ...p }) => p).sort((a, b) => b.date.localeCompare(a.date));
+  },
+  async addPain(p) { const db = load(); db.pain = [...(db.pain ?? []).filter((x) => x.id !== p.id), { ...p, user_id: ident().userId }]; save(db); },
+  async deletePain(id) { const db = load(); db.pain = (db.pain ?? []).filter((x) => x.id !== id); save(db); },
   subscribe(_hid, cb) {
     const onStorage = (e: StorageEvent) => { if (e.key === KEY) cb(); };
     window.addEventListener('storage', onStorage); // other tabs

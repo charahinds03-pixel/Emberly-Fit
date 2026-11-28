@@ -3,7 +3,8 @@
 // Data layout
 //   users/{uid}                         { name, householdId }
 //   users/{uid}/plans/{planId}          training plans (personal)
-//   users/{uid}/logs/{YYYY-MM-DD}       sets checked off that day
+//   users/{uid}/logs/{YYYY-MM-DD}       sets, weights and reps logged that day
+//   users/{uid}/pain/{id}               pain reports
 //   inviteCodes/{code}                  { householdId }
 //   households/{hid}                    { name, inviteCode, createdBy }
 //   households/{hid}/members/{uid}      { display_name, role, code }
@@ -16,7 +17,7 @@ import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, writeBatch,
   onSnapshot, query, orderBy, serverTimestamp,
 } from 'firebase/firestore';
-import type { GroceryItem, Household, Invite, Member, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
+import type { GroceryItem, Household, Invite, Member, PainReport, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
 import { mergeGroceries } from './scale';
 
 const newCode = () => 'EMB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
@@ -123,9 +124,17 @@ export function makeCloudStore(config: FirebaseOptions): Store {
     async deletePlan(id) { await deleteDoc(doc(db, 'users', await uidOrThrow(), 'plans', id)); },
     async getLog(date) {
       const d = await getDoc(doc(db, 'users', await uidOrThrow(), 'logs', date));
-      return (d.data() as WorkoutLog | undefined) ?? { date, done: {} };
+      return (d.data() as WorkoutLog | undefined) ?? { date, ex: {} };
     },
     async setLog(log) { await setDoc(doc(db, 'users', await uidOrThrow(), 'logs', log.date), log); },
+    async allLogs() {
+      return (await getDocs(collection(db, 'users', await uidOrThrow(), 'logs'))).docs.map((d) => d.data() as WorkoutLog).sort((a, b) => a.date.localeCompare(b.date));
+    },
+    async painReports() {
+      return (await getDocs(collection(db, 'users', await uidOrThrow(), 'pain'))).docs.map((d) => ({ ...d.data(), id: d.id }) as PainReport).sort((a, b) => b.date.localeCompare(a.date));
+    },
+    async addPain(p) { await setDoc(doc(db, 'users', await uidOrThrow(), 'pain', p.id), p); },
+    async deletePain(id) { await deleteDoc(doc(db, 'users', await uidOrThrow(), 'pain', id)); },
 
     subscribe(hid, cb) {
       const offs = ['members', 'recipes', 'plan', 'groceries', 'invites'].map((n) => onSnapshot(col(hid, n), () => cb(), () => {}));

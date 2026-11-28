@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { store } from '../lib/store';
-import { DAY_KEYS, type DayKey, type TrainingPlan, type WorkoutLog } from '../lib/types';
-import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, describe, exKey, parsePlan, setCount, todayKey, weekIndex } from '../lib/training';
+import { DAY_KEYS, type DayKey, type PainReport, type SetEntry, type TrainingPlan, type WorkoutLog } from '../lib/types';
+import { CLAUDE_PROMPT, DAY_LABELS, DAY_NAMES, dateOf, dayOf, describe, doctorNote, exKey, historyByExercise, isLoggable, lastSets, logsToCsv, painSummary, parsePlan, plannedReps, setCount, todayKey, weekIndex } from '../lib/training';
 import { CheckIcon } from './Icons';
 
 // ---------------- Today ----------------
-export function TodayTab({ plan, day, setDay, toast }: { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void }) {
-  const date = dateOf(day);
-  const [log, setLog] = useState<WorkoutLog>({ date, done: {} });
+type TodayProps = { plan: TrainingPlan | null; day: DayKey; setDay: (d: DayKey) => void; toast: (m: string) => void; logs: WorkoutLog[]; onLogged: () => void; onPain: (exercise?: string) => void };
+
+export function TodayTab({ plan, day, setDay, toast, logs, onLogged, onPain }: TodayProps) {
+  // Doing a later day's workout early still logs it under today's date.
+  const date = [dateOf(day), dateOf(todayKey())].sort()[0];
+  const [log, setLog] = useState<WorkoutLog>({ date, ex: {} });
   const [rest, setRest] = useState<{ left: number; label: string } | null>(null);
   const tick = useRef<number | undefined>(undefined);
+  const save = useRef<number | undefined>(undefined);
 
   useEffect(() => { let live = true; void store.getLog(date).then((l) => { if (live) setLog(l); }); return () => { live = false; }; }, [date]);
   useEffect(() => {
@@ -23,21 +27,38 @@ export function TodayTab({ plan, day, setDay, toast }: { plan: TrainingPlan | nu
   const w = dayOf(plan, day);
   const isToday = day === todayKey();
 
-  let total = 0, done = 0;
-  w?.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => {
-    const n = setCount(x); total += n; done += (log.done[exKey(bi, ei)] ?? []).filter(Boolean).length;
-  }));
-
-  const toggle = (bi: number, ei: number, si: number) => {
+  const entry = (bi: number, ei: number) => {
     const x = w!.blocks[bi].exercises[ei];
-    const key = exKey(bi, ei);
-    const arr = [...(log.done[key] ?? Array(setCount(x)).fill(false))];
-    arr[si] = !arr[si];
-    const next = { date, done: { ...log.done, [key]: arr } };
-    setLog(next); void store.setLog(next);
-    if (arr[si] && x.rest && arr.some((v) => !v)) setRest({ left: x.rest, label: x.name });
-    if (arr[si] && done + 1 === total) toast('Workout complete. Nice work!');
+    return log.ex[exKey(bi, ei)] ?? { name: x.name, unit: 'lb', sets: Array.from({ length: setCount(x) }, () => ({ done: false })) };
   };
+  let total = 0, done = 0;
+  w?.blocks.forEach((b, bi) => b.exercises.forEach((x, ei) => { total += setCount(x); done += entry(bi, ei).sets.filter((z) => z.done).length; }));
+
+  const write = (next: WorkoutLog, now = false) => {
+    setLog(next);
+    window.clearTimeout(save.current);
+    save.current = window.setTimeout(() => { void store.setLog(next).then(onLogged); }, now ? 0 : 500);
+  };
+  const update = (bi: number, ei: number, si: number, patch: Partial<SetEntry>, now = false) => {
+    const e = entry(bi, ei);
+    const sets = e.sets.map((z, i) => (i === si ? { ...z, ...patch } : z));
+    write({ date, ex: { ...log.ex, [exKey(bi, ei)]: { ...e, sets } } }, now);
+    return sets;
+  };
+  const toggle = (bi: number, ei: number, si: number, prev: SetEntry[] | null) => {
+    const x = w!.blocks[bi].exercises[ei];
+    const cur = entry(bi, ei).sets[si];
+    const fill: Partial<SetEntry> = { done: !cur.done };
+    if (!cur.done && isLoggable(x)) { // finishing a set: keep what you typed, else use last time / the plan
+      const before = entry(bi, ei).sets[si - 1];
+      if (cur.weight == null) fill.weight = before?.weight ?? prev?.[si]?.weight ?? prev?.[0]?.weight ?? null;
+      if (cur.reps == null) fill.reps = before?.reps ?? plannedReps(x);
+    }
+    const sets = update(bi, ei, si, fill, true);
+    if (fill.done && x.rest && sets.some((z) => !z.done)) setRest({ left: x.rest, label: x.name });
+    if (fill.done && done + 1 === total) toast('Workout complete. Nice work!');
+  };
+  const num = (v: string) => (v === '' ? null : Number(v));
 
   return (
     <>
@@ -65,28 +86,53 @@ export function TodayTab({ plan, day, setDay, toast }: { plan: TrainingPlan | nu
               <div className="eyebrow" style={{ margin: '4px 0 6px' }}>{b.name}</div>
               <div className="card" style={{ gap: 0, padding: '4px 16px' }}>
                 {b.exercises.map((x, ei) => {
-                  const sets = log.done[exKey(bi, ei)] ?? [];
+                  const e = entry(bi, ei);
                   const n = setCount(x);
-                  const allDone = sets.filter(Boolean).length >= n;
+                  const allDone = e.sets.filter((z) => z.done).length >= n;
+                  const loggable = isLoggable(x);
+                  const prev = loggable ? lastSets(logs, x.name, date) : null;
                   return (
                     <div key={ei} className="exercise">
                       <div className="row between" style={{ alignItems: 'flex-start' }}>
                         <div style={{ minWidth: 0 }}>
                           <div className={allDone ? 'struck' : ''} style={{ fontWeight: 800, fontSize: 16 }}>{x.name}</div>
                           <div className="muted" style={{ fontSize: 13 }}>{describe(x)}</div>
+                          {prev && <div style={{ fontSize: 12, fontWeight: 700, marginTop: 2 }}>Last time: {prev.filter((z) => z.done).map((z) => `${z.weight ?? 0}×${z.reps ?? '?'}`).join(', ')}</div>}
                         </div>
-                        {x.video && <a href={x.video} target="_blank" rel="noreferrer" className="chip" style={{ display: 'grid', placeItems: 'center', textDecoration: 'none', color: 'inherit' }}>Demo</a>}
+                        <div className="row" style={{ gap: 6 }}>
+                          {x.video && <a href={x.video} target="_blank" rel="noreferrer" className="chip" style={{ display: 'grid', placeItems: 'center', textDecoration: 'none', color: 'inherit' }}>Demo</a>}
+                          <button className="chip pain-chip" onClick={() => onPain(x.name)} aria-label={`Report pain during ${x.name}`}>Pain?</button>
+                        </div>
                       </div>
                       {x.notes && <p style={{ fontSize: 13, lineHeight: 1.4 }}>{x.notes}</p>}
-                      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                        {Array.from({ length: n }, (_, si) => (
-                          <button key={si} className={`set${sets[si] ? ' on' : ''}`} aria-pressed={!!sets[si]}
-                            aria-label={`${x.name} ${n > 1 ? `set ${si + 1}` : ''} ${sets[si] ? 'done' : 'not done'}`}
-                            onClick={() => toggle(bi, ei, si)}>
-                            {sets[si] ? <CheckIcon /> : n > 1 ? si + 1 : 'Done'}
-                          </button>
-                        ))}
-                      </div>
+                      {loggable ? (
+                        <div className="sets">
+                          <div className="set-head"><span>Set</span><span>{e.unit ?? 'lb'}</span><span>Reps</span><span /></div>
+                          {e.sets.map((z, si) => (
+                            <div key={si} className={`set-row${z.done ? ' done' : ''}`}>
+                              <span className="set-n">{si + 1}</span>
+                              <input className="input num" inputMode="decimal" aria-label={`${x.name} set ${si + 1} weight`}
+                                placeholder={String(prev?.[si]?.weight ?? prev?.[0]?.weight ?? '–')}
+                                value={z.weight ?? ''} onChange={(ev) => update(bi, ei, si, { weight: num(ev.target.value) })} />
+                              <input className="input num" inputMode="numeric" aria-label={`${x.name} set ${si + 1} reps`}
+                                placeholder={String(plannedReps(x) ?? '–')}
+                                value={z.reps ?? ''} onChange={(ev) => update(bi, ei, si, { reps: num(ev.target.value) })} />
+                              <button className={`set${z.done ? ' on' : ''}`} aria-pressed={z.done} aria-label={`Set ${si + 1} ${z.done ? 'done' : 'mark done'}`}
+                                onClick={() => toggle(bi, ei, si, prev)}>{z.done ? <CheckIcon /> : '✓'}</button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                          {e.sets.map((z, si) => (
+                            <button key={si} className={`set${z.done ? ' on' : ''}`} aria-pressed={z.done}
+                              aria-label={`${x.name} ${n > 1 ? `round ${si + 1}` : ''} ${z.done ? 'done' : 'not done'}`}
+                              onClick={() => toggle(bi, ei, si, null)}>
+                              {z.done ? <CheckIcon /> : n > 1 ? si + 1 : 'Done'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -201,6 +247,192 @@ export function PlansTab({ plans, reload, toast }: { plans: TrainingPlan[]; relo
         </div>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
+    </>
+  );
+}
+
+// ---------------- Export helper ----------------
+function ExportButtons({ csv, tsv, file, toast }: { csv: string; tsv: string; file: string; toast: (m: string) => void }) {
+  return (
+    <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <button className="btn soft small" style={{ flex: 1 }} onClick={() => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      }}>Download .csv</button>
+      <button className="btn soft small" style={{ flex: 1 }} onClick={async () => {
+        try { await navigator.clipboard.writeText(tsv); toast('Copied. Paste into Google Sheets or Excel.'); }
+        catch { toast("Couldn't copy here. Try Download instead."); }
+      }}>Copy for Sheets</button>
+    </div>
+  );
+}
+
+// ---------------- Progress ----------------
+function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: string }) {
+  if (points.length < 2) return <p className="muted">Log this exercise a couple more times to see a trend.</p>;
+  const W = 340, H = 170, P = { l: 36, r: 12, t: 14, b: 26 };
+  const vs = points.map((p) => p.v); const min = Math.min(...vs), max = Math.max(...vs);
+  const pad = Math.max(5, (max - min) * 0.15);
+  const lo = Math.max(0, Math.floor((min - pad) / 5) * 5), hi = Math.ceil((max + pad) / 5) * 5;
+  const x = (i: number) => P.l + (i / (points.length - 1)) * (W - P.l - P.r);
+  const y = (v: number) => P.t + (1 - (v - lo) / (hi - lo || 1)) * (H - P.t - P.b);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const fmt = (s: string) => new Date(s + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Trend from ${points[0].v} to ${points[points.length - 1].v} ${unit}`}>
+      {[lo, (lo + hi) / 2, hi].map((t) => (
+        <g key={t}><line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} stroke="#d5efe8" />
+          <text x={P.l - 6} y={y(t) + 4} textAnchor="end" fontSize="10" fill="#33415c">{Math.round(t)}</text></g>
+      ))}
+      <path d={`${d} L${x(points.length - 1)},${H - P.b} L${x(0)},${H - P.b} Z`} fill="#74f9fe" opacity="0.35" />
+      <path d={d} fill="none" stroke="#0d153a" strokeWidth="2.5" strokeLinejoin="round" />
+      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.v)} r="3.5" fill="#00e1ff" stroke="#0d153a" strokeWidth="1.5" />)}
+      <text x={P.l} y={H - 6} fontSize="10" fill="#33415c">{fmt(points[0].date)}</text>
+      <text x={W - P.r} y={H - 6} fontSize="10" fill="#33415c" textAnchor="end">{fmt(points[points.length - 1].date)}</text>
+    </svg>
+  );
+}
+
+export function ProgressTab({ logs, toast }: { logs: WorkoutLog[]; toast: (m: string) => void }) {
+  const hist = historyByExercise(logs);
+  const names = [...hist.keys()].filter((n) => hist.get(n)!.some((s) => s.best > 0)).concat([...hist.keys()].filter((n) => !hist.get(n)!.some((s) => s.best > 0)));
+  const [sel, setSel] = useState(names[0] ?? '');
+  const [metric, setMetric] = useState<'best' | 'volume'>('best');
+  const sessions = hist.get(sel) ?? [];
+  const first = sessions[0], last = sessions[sessions.length - 1];
+  const change = first && last ? last.best - first.best : 0;
+
+  return (
+    <>
+      <h1 className="title">Progress</h1>
+      {!names.length && <p className="muted">Nothing logged yet. Enter weights on the Today screen and your progress shows up here.</p>}
+      {!!names.length && (
+        <>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }} role="group" aria-label="Exercise">
+            {names.map((n) => <button key={n} className={`chip${n === sel ? ' on' : ''}`} aria-pressed={n === sel} onClick={() => setSel(n)}>{n}</button>)}
+          </div>
+          {last && (
+            <div className="grid3">
+              <div className="stat"><span>{last.best || '–'}</span><small>Latest top set (lb)</small></div>
+              <div className="stat"><span>{change > 0 ? `+${change}` : change || '0'}</span><small>Since {new Date(first.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></div>
+              <div className="stat"><span>{sessions.length}</span><small>Sessions</small></div>
+            </div>
+          )}
+          <section className="card">
+            <div className="row" style={{ gap: 8 }} role="group" aria-label="Chart shows">
+              <button className={`chip${metric === 'best' ? ' on' : ''}`} aria-pressed={metric === 'best'} onClick={() => setMetric('best')}>Top weight</button>
+              <button className={`chip${metric === 'volume' ? ' on' : ''}`} aria-pressed={metric === 'volume'} onClick={() => setMetric('volume')}>Total volume</button>
+            </div>
+            <Chart points={sessions.map((s) => ({ date: s.date, v: metric === 'best' ? s.best : s.volume }))} unit={metric === 'best' ? 'lb' : 'lb lifted'} />
+          </section>
+          <section className="card" style={{ padding: '6px 16px', gap: 0 }}>
+            {[...sessions].reverse().slice(0, 8).map((s) => (
+              <div key={s.date} className="list-item between" style={{ fontSize: 14 }}>
+                <span>{new Date(s.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+                <span style={{ fontWeight: 700, textAlign: 'right' }}>{s.sets.map((z) => `${z.weight}×${z.reps}`).join('  ')}</span>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+      <section className="card">
+        <strong>Your full log as a spreadsheet</strong>
+        <p className="muted">Every set you've logged: date, exercise, weight, reps and volume.</p>
+        <ExportButtons csv={logsToCsv(logs)} tsv={logsToCsv(logs, '\t')} file="emberly-workouts.csv" toast={toast} />
+      </section>
+      {store.mode === 'demo' && <p className="muted" style={{ fontSize: 12 }}>Demo mode shows ten weeks of sample history.</p>}
+    </>
+  );
+}
+
+// ---------------- Pain ----------------
+const AREAS = ['Neck', 'Shoulder', 'Upper back', 'Lower back', 'Chest', 'Elbow', 'Wrist / hand', 'Hip', 'Glute', 'Groin', 'Hamstring', 'Quad', 'Knee', 'Calf', 'Shin', 'Ankle / foot', 'Other'];
+const FEELS = ['Pinch', 'Ache', 'Sharp', 'Burning', 'Tight', 'Numb / tingling'];
+
+export function PainSheet({ exercise, onClose, onSaved }: { exercise?: string; onClose: () => void; onSaved: () => void }) {
+  const today = dateOf(todayKey());
+  const [p, setP] = useState<PainReport>({ id: crypto.randomUUID(), date: today, area: '', side: 'center', feel: '', intensity: 4, exercise, notes: '' });
+  const set = (patch: Partial<PainReport>) => setP({ ...p, ...patch });
+  const ready = p.area && p.feel;
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <form className="sheet" role="dialog" aria-modal="true" aria-labelledby="pain-h" onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => { e.preventDefault(); if (!ready) return; await store.addPain(p); onSaved(); }}>
+        <div className="row between"><h2 id="pain-h" style={{ fontSize: 20, fontWeight: 800 }}>Report pain</h2><button type="button" className="link" onClick={onClose}>Cancel</button></div>
+        <div><label>Where?</label>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+            {AREAS.map((a) => <button type="button" key={a} className={`chip${p.area === a ? ' on' : ''}`} aria-pressed={p.area === a} onClick={() => set({ area: a })}>{a}</button>)}
+          </div></div>
+        <div><label>Side</label>
+          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+            {(['left', 'right', 'both', 'center'] as const).map((s) => <button type="button" key={s} className={`chip${p.side === s ? ' on' : ''}`} aria-pressed={p.side === s} onClick={() => set({ side: s })} style={{ textTransform: 'capitalize' }}>{s}</button>)}
+          </div></div>
+        <div><label>Feels like</label>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+            {FEELS.map((f) => <button type="button" key={f} className={`chip${p.feel === f ? ' on' : ''}`} aria-pressed={p.feel === f} onClick={() => set({ feel: f })}>{f}</button>)}
+          </div></div>
+        <div>
+          <label htmlFor="intensity">How bad? <strong style={{ color: 'var(--ink)' }}>{p.intensity}/10</strong></label>
+          <input id="intensity" type="range" min={1} max={10} value={p.intensity} onChange={(e) => set({ intensity: Number(e.target.value) })} style={{ width: '100%', accentColor: '#0d153a', height: 32 }} />
+        </div>
+        <div className="grid2">
+          <div><label htmlFor="pd">Date</label><input id="pd" className="input" type="date" value={p.date} max={today} onChange={(e) => set({ date: e.target.value })} /></div>
+          <div><label htmlFor="pe">During</label><input id="pe" className="input" value={p.exercise ?? ''} onChange={(e) => set({ exercise: e.target.value })} placeholder="Exercise" /></div>
+        </div>
+        <label htmlFor="pn">Notes</label>
+        <input id="pn" className="input" value={p.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="e.g. on the way down, went away after 10 min" />
+        {p.intensity >= 7 && <p className="warn">If pain is severe, came on suddenly, or comes with numbness, weakness or swelling, stop training and get it checked.</p>}
+        <button className="btn" type="submit" disabled={!ready}>Save report</button>
+      </form>
+    </div>
+  );
+}
+
+export function PainTab({ reports, reload, onNew, toast }: { reports: PainReport[]; reload: () => void; onNew: () => void; toast: (m: string) => void }) {
+  const summary = painSummary(reports);
+  const [armed, setArmed] = useState<string | null>(null);
+  return (
+    <>
+      <div className="row between">
+        <h1 className="title">Pain log</h1>
+        <button className="btn small" onClick={onNew}>+ Report</button>
+      </div>
+      <p className="muted">Log any pinch or ache the moment it happens. When you see a doctor or physio, you'll have exact dates, how often, and which exercises set it off.</p>
+      {!reports.length && <section className="card"><p>No pain reported. Tap <strong>Pain?</strong> on any exercise, or + Report.</p></section>}
+      {summary.map((x) => (
+        <section key={x.area} className="card">
+          <div className="row between"><strong style={{ fontSize: 17 }}>{x.area}</strong><span className="tag">{x.count}×</span></div>
+          <p className="muted" style={{ fontSize: 13 }}>{x.first === x.last ? x.first : `${x.first} to ${x.last}`} · avg {x.avg}/10, worst {x.max}/10 · {x.feels.join(', ').toLowerCase()}</p>
+          {!!x.triggers.length && <p style={{ fontSize: 14 }}>Flares during: <strong>{x.triggers.map(([e, n]) => `${e}${n > 1 ? ` (${n}×)` : ''}`).join(', ')}</strong></p>}
+        </section>
+      ))}
+      {!!reports.length && (
+        <>
+          <section className="card">
+            <strong>Take it to your appointment</strong>
+            <button className="btn dark" onClick={async () => {
+              try { await navigator.clipboard.writeText(doctorNote(reports)); toast('Summary copied. Paste it into a note or email.'); }
+              catch { toast("Couldn't copy here."); }
+            }}>Copy summary for my doctor</button>
+          </section>
+          <div className="eyebrow">Every report</div>
+          <section className="card" style={{ padding: '4px 16px', gap: 0 }}>
+            {reports.map((r) => (
+              <div key={r.id} className="list-item" style={{ alignItems: 'flex-start' }}>
+                <div style={{ flex: 1, fontSize: 14 }}>
+                  <div style={{ fontWeight: 700 }}>{r.date} · {r.area}{r.side !== 'center' ? ` (${r.side})` : ''} · {r.intensity}/10</div>
+                  <div className="muted" style={{ fontSize: 13 }}>{[r.feel, r.exercise && `during ${r.exercise}`, r.notes].filter(Boolean).join(' · ')}</div>
+                </div>
+                <button className="link" style={{ minHeight: 32, padding: 0, fontSize: 13 }} onClick={async () => {
+                  if (armed !== r.id) { setArmed(r.id); return; }
+                  setArmed(null); await store.deletePain(r.id); reload();
+                }}>{armed === r.id ? 'Confirm' : 'Delete'}</button>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
     </>
   );
 }

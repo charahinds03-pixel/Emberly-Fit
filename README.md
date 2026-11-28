@@ -47,6 +47,9 @@ In Train > Plans, tap **Copy the format for Claude**, send it to Claude with you
 | Train: Today | Auto-opens today's workout, tap sets, rest timer, progress bar, peek at other days |
 | Train: Week | Whole week at a glance, switch between weeks of a cycle |
 | Train: Plans | Import from Claude (paste or upload), switch active plan, delete |
+| Train: logging | Weight + reps per set, prefilled from last time, "Last time" shown on every lift |
+| Train: Progress | Per-exercise chart (top weight or volume), recent sessions, export to CSV / copy into Sheets |
+| Train: Pain log | Report pain from any exercise: area, side, feel, 1-10, date. Summary by area with triggers, copyable for your doctor |
 
 ## Project layout
 
