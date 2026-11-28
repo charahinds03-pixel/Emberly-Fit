@@ -71,6 +71,7 @@ export const demoStore: Store = {
   mode: 'demo',
   async me() { const i = ident(); return i.name ? { userId: i.userId, name: i.name } : null; },
   async signIn() { /* not needed in demo */ },
+  async signInWithGoogle() { /* not needed in demo */ },
   async signOut() { session.removeItem(ID_KEY); local.removeItem(ID_KEY); },
   setName(name) { setIdent({ name }); },
   async myHousehold() {

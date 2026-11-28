@@ -75,6 +75,7 @@ export interface Store {
   mode: 'demo' | 'cloud';
   me(): Promise<Me | null>;
   signIn(email: string, password: string, isNew: boolean): Promise<void>;
+  signInWithGoogle(): Promise<void>;
   signOut(): Promise<void>;
   setName(name: string): void;
   myHousehold(): Promise<Household | null>;

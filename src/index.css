@@ -142,3 +142,218 @@ textarea.input { min-height: 120px; resize: vertical; line-height: 1.5; }
 @keyframes fall { to { transform: translateY(110dvh) rotate(540deg); } }
 .pr { background: #fff; border: 2px solid var(--ink); border-radius: 999px; padding: 8px 16px; font-weight: 800; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .ember, .confetti { animation: none; } .confetti { display: none; } }
+
+/* ---- Ember (ported from the Emberly study app's index.css) ---- */
+.ember-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: center; user-select: none; }
+.ember-wrap.is-tappable { cursor: pointer; }
+.ember-wrap.is-tappable:hover .ember-svg { transform: scale(1.05); } .ember-wrap.is-tappable:active .ember-svg { transform: scale(0.95); }
+.ember-svg { position: relative; transition: transform .2s; }
+.ember-bubble { position: absolute; top: -28px; left: 50%; transform: translateX(-50%); white-space: nowrap; z-index: 30; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(255,255,255,.95); color: var(--ink); box-shadow: 0 4px 16px rgba(0,0,0,.18); border: 1px solid var(--line); pointer-events: none; }
+.ember-settle-glow { pointer-events: none; position: absolute; border-radius: 999px; }
+.ember-settle-glow { display: none; }
+@keyframes ember-settle-glow {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.8; }
+}
+html[data-settled] .ember-settle-glow { display: block; animation: ember-settle-glow 5s ease-in-out infinite; will-change: opacity; }
+
+/* ---------- Covered: the focus screen fills the whole tab (FocusScreen.tsx sets data-covered) ----------
+   Nothing underneath can be seen, so nothing underneath moves */
+html[data-covered] body *:not([data-cover], [data-cover] *) { animation-play-state: paused !important; transition: none !important; }
+
+/* Ember floating levitation */
+@keyframes ember-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3.5%); }
+}
+.ember-float { animation: ember-float 3.6s ease-in-out infinite; transform-origin: 50% 100%; }
+
+/* Outer flame mantle flow: organic fluid swaying & licking motion */
+@keyframes ember-flame-flow {
+  0%, 100% {
+    transform: scale(1, 1) skewX(0deg) translateY(0);
+  }
+  20% {
+    transform: scale(1.025, 0.98) skewX(2.2deg) translateY(-1px);
+  }
+  42% {
+    transform: scale(0.985, 1.025) skewX(-2.4deg) translateY(-2.5px);
+  }
+  65% {
+    transform: scale(1.02, 0.985) skewX(1.8deg) translateY(-1px);
+  }
+  85% {
+    transform: scale(0.99, 1.015) skewX(-1.2deg) translateY(-1.5px);
+  }
+}
+
+/* Mid flame layer: secondary flame wave with harmonic phase shift */
+@keyframes ember-mid-flow {
+  0%, 100% {
+    transform: scale(1, 1) skewX(0deg) translateY(0);
+    opacity: 0.85;
+  }
+  28% {
+    transform: scale(1.035, 0.97) skewX(-2.5deg) translateY(-1.5px);
+    opacity: 0.95;
+  }
+  60% {
+    transform: scale(0.975, 1.035) skewX(2.2deg) translateY(-2px);
+    opacity: 0.88;
+  }
+  85% {
+    transform: scale(1.015, 0.985) skewX(-1.4deg) translateY(-1px);
+    opacity: 0.92;
+  }
+}
+
+/* Core inner heart: rhythmic incandescent pulse & flicker */
+@keyframes ember-core-flow {
+  0%, 100% {
+    transform: scale(1, 1) translateY(0);
+    opacity: 0.92;
+  }
+  30% {
+    transform: scale(1.05, 1.08) translateY(-2px);
+    opacity: 1;
+  }
+  65% {
+    transform: scale(0.96, 0.97) translateY(0.5px);
+    opacity: 0.88;
+  }
+  85% {
+    transform: scale(1.02, 1.03) translateY(-1px);
+    opacity: 0.97;
+  }
+}
+
+/* Ambient floating ember spark (left drift) */
+@keyframes ember-spark-float-left {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translate(-3px, -8px) scale(0.9);
+  }
+  65% {
+    opacity: 0.7;
+    transform: translate(-7px, -22px) scale(0.65);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-12px, -36px) scale(0.2);
+  }
+}
+
+/* Ambient floating ember spark (right drift) */
+@keyframes ember-spark-float-right {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  30% {
+    opacity: 0.95;
+    transform: translate(4px, -10px) scale(1);
+  }
+  70% {
+    opacity: 0.6;
+    transform: translate(8px, -26px) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(14px, -42px) scale(0.2);
+  }
+}
+
+/* Warm ambient aura breathing */
+@keyframes ember-glow-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.1);
+  }
+}
+
+/* Tap reaction: bouncy joyful spring squash and stretch */
+@keyframes ember-tap-bounce {
+  0% { transform: scale(1); }
+  15% { transform: scale(1.18, 0.82) translateY(3px); }
+  38% { transform: scale(0.88, 1.18) translateY(-9px); }
+  62% { transform: scale(1.07, 0.94) translateY(-3px); }
+  80% { transform: scale(0.97, 1.03) translateY(0); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+/* Speech / reaction cheer bubble popping up above Ember */
+@keyframes ember-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  30% {
+    transform: translateY(0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.92);
+  }
+}
+
+/* Sparks bursting outward on tap */
+@keyframes ember-burst-particle {
+  0% {
+    transform: translate(0, 0) scale(0.2);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--burst-x, 0), var(--burst-y, -26px)) scale(var(--burst-scale, 0.8));
+    opacity: 0;
+  }
+}
+
+.ember-flame-flow {
+  animation: ember-flame-flow var(--ember-flow-speed, 2.4s) ease-in-out infinite;
+  transform-origin: 100px 220px;
+}
+.ember-mid-flow {
+  animation: ember-mid-flow calc(var(--ember-flow-speed, 2.4s) * 0.82) ease-in-out infinite;
+  transform-origin: 100px 220px;
+}
+.ember-core-flow {
+  animation: ember-core-flow calc(var(--ember-flow-speed, 2.4s) * 0.65) ease-in-out infinite;
+  transform-origin: 100px 210px;
+}
+.ember-glow-pulse {
+  animation: ember-glow-pulse calc(var(--ember-flow-speed, 2.4s) * 1.2) ease-in-out infinite;
+  transform-origin: 100px 150px;
+}
+.ember-spark-left {
+  animation: ember-spark-float-left 2.1s ease-out infinite;
+  transform-origin: 75px 170px;
+}
+.ember-spark-right {
+  animation: ember-spark-float-right 2.5s ease-out 0.8s infinite;
+  transform-origin: 125px 170px;
+}
+.ember-tap-bounce {
+  animation: ember-tap-bounce 0.85s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: 100px 230px;
+}
+.ember-bubble-anim {
+  animation: ember-bubble-pop 1.8s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) { .ember-float, .ember-flame-flow, .ember-mid-flow, .ember-core-flow, .ember-spark-left, .ember-spark-right, .ember-glow-pulse { animation: none; } }
+.streak-card { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px 6px 8px; }

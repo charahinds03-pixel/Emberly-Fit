@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { store } from '../lib/store';
 import { SEED_RECIPES } from '../data/seed';
-import { Flame } from './Icons';
+import { EmberMark } from './Ember';
 
 export function SignIn() {
   const [email, setEmail] = useState('');
@@ -10,8 +10,14 @@ export function SignIn() {
   const [err, setErr] = useState('');
   return (
     <main className="onboard">
-      <div className="row"><Flame /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
+      <div className="row"><EmberMark size={32} /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
       <h1 className="hero">Eat well.<br />Train smart.</h1>
+      <button className="btn dark" onClick={async () => {
+        setErr('');
+        try { await store.signInWithGoogle(); location.reload(); }
+        catch (x) { setErr((x as Error).message.replace('Firebase: ', '')); }
+      }}>Continue with Google</button>
+      <p className="muted" style={{ textAlign: 'center' }}>or use email</p>
       <form className="card" onSubmit={async (e) => {
         e.preventDefault(); setErr('');
         try { await store.signIn(email.trim(), pw, isNew); location.reload(); }
@@ -45,7 +51,7 @@ export function Onboarding({ onDone }: { onDone: (msg: string) => void }) {
 
   return (
     <main className="onboard">
-      <div className="row"><Flame /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
+      <div className="row"><EmberMark size={32} /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
       <div>
         <h1 className="hero">Eat well.<br />Train smart.</h1>
         <p className="muted" style={{ marginTop: 10, color: 'var(--ink)' }}>Share recipes and groceries with your household, and follow your own workout plan at the gym.</p>
