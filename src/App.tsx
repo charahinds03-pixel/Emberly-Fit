@@ -1,32 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { store } from './lib/store';
-import type { GroceryItem, Household, Invite, Me, Member, PlanEntry, Recipe } from './lib/types';
+import type { DayKey, GroceryItem, Household, Invite, Me, Member, PlanEntry, Recipe, TrainingPlan } from './lib/types';
+import { TodayTab, WeekTab, PlansTab } from './components/Train';
+import { todayKey } from './lib/training';
 import { Onboarding, SignIn } from './components/Onboarding';
 import { HouseholdTab, avatarStyle, initials } from './components/HouseholdTab';
 import { RecipesTab } from './components/RecipesTab';
 import { PlanTab } from './components/PlanTab';
 import { GroceriesTab } from './components/GroceriesTab';
 import { GlobeTab } from './components/GlobeTab';
-import { BookIcon, CalIcon, CartIcon, GlobeIcon, HomeIcon } from './components/Icons';
+import { BookIcon, CalIcon, CartIcon, GlobeIcon, HomeIcon, ListIcon, TodayIcon, UploadIcon } from './components/Icons';
 
-type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home';
+type Tab = 'recipes' | 'plan' | 'groceries' | 'globe' | 'home' | 'today' | 'week' | 'plans';
+type Mode = 'eat' | 'train';
 type Data = { members: Member[]; invites: Invite[]; recipes: Recipe[]; plan: PlanEntry[]; groceries: GroceryItem[] };
 const EMPTY: Data = { members: [], invites: [], recipes: [], plan: [], groceries: [] };
 
-const TABS: { id: Tab; label: string; Icon: () => React.JSX.Element }[] = [
-  { id: 'recipes', label: 'Recipes', Icon: BookIcon },
-  { id: 'plan', label: 'Plan', Icon: CalIcon },
-  { id: 'groceries', label: 'Groceries', Icon: CartIcon },
-  { id: 'globe', label: 'Globe', Icon: GlobeIcon },
-  { id: 'home', label: 'Home', Icon: HomeIcon },
-];
+type TabDef = { id: Tab; label: string; Icon: () => React.JSX.Element };
+const TABS: Record<Mode, TabDef[]> = {
+  eat: [
+    { id: 'recipes', label: 'Recipes', Icon: BookIcon },
+    { id: 'plan', label: 'Meals', Icon: CalIcon },
+    { id: 'groceries', label: 'Groceries', Icon: CartIcon },
+    { id: 'globe', label: 'Globe', Icon: GlobeIcon },
+    { id: 'home', label: 'Home', Icon: HomeIcon },
+  ],
+  train: [
+    { id: 'today', label: 'Today', Icon: TodayIcon },
+    { id: 'week', label: 'Week', Icon: ListIcon },
+    { id: 'plans', label: 'Plans', Icon: UploadIcon },
+    { id: 'home', label: 'Home', Icon: HomeIcon },
+  ],
+};
+const savedMode = (): Mode => { try { return localStorage.getItem('ehw-mode') === 'train' ? 'train' : 'eat'; } catch { return 'eat'; } };
 
 export default function App() {
   const [loading, setLoading] = useState(true);
   const [me, setMe] = useState<Me | null>(null);
   const [hh, setHh] = useState<Household | null>(null);
   const [data, setData] = useState<Data>(EMPTY);
-  const [tab, setTab] = useState<Tab>('home');
+  const [mode, setModeState] = useState<Mode>(savedMode);
+  const [tab, setTab] = useState<Tab>(() => (savedMode() === 'train' ? 'today' : 'home'));
+  const [plans, setPlans] = useState<TrainingPlan[]>([]);
+  const [day, setDay] = useState<DayKey>(todayKey());
+  const setMode = (m: Mode) => {
+    setModeState(m); setTab(m === 'train' ? 'today' : 'recipes');
+    try { localStorage.setItem('ehw-mode', m); } catch { /* ignore */ }
+  };
+  const loadPlans = useCallback(() => { void store.plans().then(setPlans); }, []);
   const [msg, setMsg] = useState('');
   const timer = useRef<number | undefined>(undefined);
 
@@ -48,6 +69,8 @@ export default function App() {
     setData({ members, invites, recipes, plan, groceries });
   }, []);
 
+  useEffect(() => { if (hh) loadPlans(); }, [hh, loadPlans]);
+
   useEffect(() => {
     if (!hh) return;
     void refresh(hh.id);
@@ -63,6 +86,7 @@ export default function App() {
   }
 
   const myName = me.name;
+  const activePlan = plans.find((p) => p.active) ?? plans[0] ?? null;
   return (
     <div className="app">
       {store.mode === 'demo' && <div className="banner">Demo mode · data stays in this browser</div>}
@@ -75,6 +99,12 @@ export default function App() {
           {data.members.map((m, i) => <span key={m.user_id} className="avatar" style={avatarStyle(i)} title={m.display_name}>{initials(m.display_name)}</span>)}
         </div>
       </header>
+      <div className="mode-wrap">
+        <div className="mode" role="tablist" aria-label="Mode">
+          <button role="tab" aria-selected={mode === 'eat'} className={mode === 'eat' ? 'on' : ''} onClick={() => setMode('eat')}>Eat</button>
+          <button role="tab" aria-selected={mode === 'train'} className={mode === 'train' ? 'on' : ''} onClick={() => setMode('train')}>Train</button>
+        </div>
+      </div>
 
       <main className="content">
         {tab === 'home' && <HouseholdTab household={hh} members={data.members} invites={data.invites} meId={me.userId} toast={toast}
@@ -83,10 +113,13 @@ export default function App() {
         {tab === 'plan' && <PlanTab hid={hh.id} plan={data.plan} recipes={data.recipes} members={data.members} toast={toast} />}
         {tab === 'groceries' && <GroceriesTab hid={hh.id} items={data.groceries} myName={myName} />}
         {tab === 'globe' && <GlobeTab hid={hh.id} plan={data.plan} toast={toast} />}
+        {tab === 'today' && <TodayTab plan={activePlan} day={day} setDay={setDay} toast={toast} />}
+        {tab === 'week' && <WeekTab key={activePlan?.id} plan={activePlan} openDay={(d) => { setDay(d); setTab('today'); }} />}
+        {tab === 'plans' && <PlansTab plans={plans} reload={loadPlans} toast={toast} />}
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        {TABS.map(({ id, label, Icon }) => (
+        {TABS[mode].map(({ id, label, Icon }) => (
           <button key={id} className={`tab${tab === id ? ' on' : ''}`} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
             <Icon />{label}
           </button>

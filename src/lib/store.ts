@@ -2,8 +2,15 @@ import { demoStore } from './demoStore';
 import { makeCloudStore } from './cloudStore';
 import type { Store } from './types';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const env = import.meta.env;
+const config = {
+  apiKey: env.VITE_FIREBASE_API_KEY as string | undefined,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
+  projectId: env.VITE_FIREBASE_PROJECT_ID as string | undefined,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
+  appId: env.VITE_FIREBASE_APP_ID as string | undefined,
+};
 
-/** Cloud sync when Supabase keys are set in .env, otherwise local demo mode. */
-export const store: Store = url && key ? makeCloudStore(url, key) : demoStore;
+/** Cloud sync when Firebase keys are set in .env, otherwise local demo mode. */
+export const store: Store = config.apiKey && config.projectId ? makeCloudStore(config) : demoStore;

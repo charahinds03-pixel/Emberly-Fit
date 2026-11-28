@@ -17,10 +17,10 @@ export function HouseholdTab({ household, members, invites, meId, toast, onSignO
 
   const share = async () => {
     const text = `Join our kitchen "${household.name}" on Emberly: ${link} (code ${household.invite_code})`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'Emberly invite', text });
-      else { await navigator.clipboard.writeText(text); toast('Invite link copied'); }
-    } catch { /* user cancelled share */ }
+    try { if (navigator.share) { await navigator.share({ title: 'Emberly invite', text }); return; } }
+    catch (e) { if ((e as Error).name === 'AbortError') return; /* share blocked: fall back to copy */ }
+    try { await navigator.clipboard.writeText(text); toast('Invite link copied'); }
+    catch { toast(`Share this code: ${household.invite_code}`); }
   };
 
   return (

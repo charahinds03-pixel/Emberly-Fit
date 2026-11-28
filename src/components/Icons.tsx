@@ -9,3 +9,6 @@ export const CheckIcon = () => (<svg width="15" height="15" viewBox="0 0 24 24" 
 export const Flame = ({ size = 34 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#0D153A" /><path d="M12 3.5c1 4 5 6 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6.5 1.5 1 2 2.5 2 4 1-1.5 1-4.5 1-7.5z" fill="#00E1FF" /></svg>
 );
+export const TodayIcon = () => (<svg {...base}><path d="M6 4v16M18 4v16M3 8v8M21 8v8M6 12h12" /></svg>);
+export const ListIcon = () => (<svg {...base}><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>);
+export const UploadIcon = () => (<svg {...base}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>);

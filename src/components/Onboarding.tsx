@@ -5,20 +5,24 @@ import { Flame } from './Icons';
 
 export function SignIn() {
   const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+  const [pw, setPw] = useState('');
+  const [isNew, setIsNew] = useState(false);
   const [err, setErr] = useState('');
   return (
     <main className="onboard">
       <div className="row"><Flame /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
-      <h1 className="hero">Cook together,<br />eat better.</h1>
+      <h1 className="hero">Eat well.<br />Train smart.</h1>
       <form className="card" onSubmit={async (e) => {
         e.preventDefault(); setErr('');
-        try { await store.signIn(email.trim()); setSent(true); } catch (x) { setErr((x as Error).message); }
+        try { await store.signIn(email.trim(), pw, isNew); location.reload(); }
+        catch (x) { setErr((x as Error).message.replace('Firebase: ', '')); }
       }}>
         <label htmlFor="email">Email</label>
-        <input id="email" className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" />
-        <button className="btn" type="submit">Send me a sign-in link</button>
-        {sent && <p className="muted">Check your email and tap the link to finish signing in.</p>}
+        <input id="email" className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        <label htmlFor="pw">Password</label>
+        <input id="pw" className="input" type="password" required minLength={6} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={isNew ? 'new-password' : 'current-password'} />
+        <button className="btn" type="submit">{isNew ? 'Create account' : 'Sign in'}</button>
+        <button type="button" className="link" onClick={() => setIsNew(!isNew)}>{isNew ? 'I already have an account' : 'New here? Create an account'}</button>
         {err && <p className="error">{err}</p>}
       </form>
     </main>
@@ -43,8 +47,8 @@ export function Onboarding({ onDone }: { onDone: (msg: string) => void }) {
     <main className="onboard">
       <div className="row"><Flame /><strong style={{ fontSize: 18 }}>Emberly Health &amp; Wellness</strong></div>
       <div>
-        <h1 className="hero">Cook together,<br />eat better.</h1>
-        <p className="muted" style={{ marginTop: 10, color: 'var(--ink)' }}>Share recipes, plan the week and split the grocery run with the people you live with.</p>
+        <h1 className="hero">Eat well.<br />Train smart.</h1>
+        <p className="muted" style={{ marginTop: 10, color: 'var(--ink)' }}>Share recipes and groceries with your household, and follow your own workout plan at the gym.</p>
       </div>
       <div className="card">
         <label htmlFor="name">Your first name</label>

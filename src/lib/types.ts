@@ -34,10 +34,34 @@ export type NewGrocery = Omit<GroceryItem, 'id' | 'checked_by'>;
 
 export type Me = { userId: string; name: string };
 
+// ---------- Train ----------
+export const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type DayKey = (typeof DAY_KEYS)[number];
+export type Exercise = {
+  name: string;
+  sets?: number;
+  reps?: string;      // "10", "8-12", "30 sec", "1 mile"
+  load?: string;      // "15 lb", "bodyweight", "RPE 7"
+  rest?: number;      // seconds between sets
+  notes?: string;
+  video?: string;     // optional demo link
+};
+export type Block = { name: string; exercises: Exercise[] };
+export type WorkoutDay = { title: string; focus?: string; minutes?: number; blocks: Block[]; notes?: string };
+export type TrainingPlan = {
+  id: string;
+  name: string;
+  startDate: string;  // YYYY-MM-DD, the Monday week 1 starts
+  weeks: Partial<Record<DayKey, WorkoutDay | null>>[]; // 1 entry = same every week; 4 = 4-week cycle
+  notes?: string;
+  active: boolean;
+};
+export type WorkoutLog = { date: string; done: Record<string, boolean[]> };
+
 export interface Store {
   mode: 'demo' | 'cloud';
   me(): Promise<Me | null>;
-  signIn(email: string): Promise<void>;
+  signIn(email: string, password: string, isNew: boolean): Promise<void>;
   signOut(): Promise<void>;
   setName(name: string): void;
   myHousehold(): Promise<Household | null>;
@@ -54,6 +78,12 @@ export interface Store {
   addGroceries(hid: string, items: NewGrocery[]): Promise<void>;
   setChecked(hid: string, id: string, by: string | null): Promise<void>;
   clearChecked(hid: string): Promise<void>;
+  // Training is personal: stored per user, not per household.
+  plans(): Promise<TrainingPlan[]>;
+  savePlan(p: TrainingPlan): Promise<void>;
+  deletePlan(id: string): Promise<void>;
+  getLog(date: string): Promise<WorkoutLog>;
+  setLog(log: WorkoutLog): Promise<void>;
   /** Calls back whenever shared data changes (another phone, another tab). */
   subscribe(hid: string, cb: () => void): () => void;
 }

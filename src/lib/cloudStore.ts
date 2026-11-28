@@ -1,73 +1,135 @@
-// Cloud mode: Supabase (Postgres + auth + realtime). Schema in supabase/migrations.
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Household, Store } from './types';
+// Cloud mode: Firebase (Auth + Firestore). Security rules live in firestore.rules.
+//
+// Data layout
+//   users/{uid}                         { name, householdId }
+//   users/{uid}/plans/{planId}          training plans (personal)
+//   users/{uid}/logs/{YYYY-MM-DD}       sets checked off that day
+//   inviteCodes/{code}                  { householdId }
+//   households/{hid}                    { name, inviteCode, createdBy }
+//   households/{hid}/members/{uid}      { display_name, role, code }
+//   households/{hid}/recipes|plan|groceries|invites/{id}
+import { initializeApp, type FirebaseOptions } from 'firebase/app';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User,
+} from 'firebase/auth';
+import {
+  getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, writeBatch,
+  onSnapshot, query, orderBy, serverTimestamp,
+} from 'firebase/firestore';
+import type { GroceryItem, Household, Invite, Member, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
 import { mergeGroceries } from './scale';
 
-const NAME_KEY = 'ehw-display-name';
+const newCode = () => 'EMB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
 
-function must<T>(r: { data: T | null; error: { message: string } | null }): T {
-  if (r.error) throw new Error(r.error.message);
-  return r.data as T;
-}
+export function makeCloudStore(config: FirebaseOptions): Store {
+  const app = initializeApp(config);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
 
-export function makeCloudStore(url: string, anonKey: string): Store {
-  const sb: SupabaseClient = createClient(url, anonKey);
+  // Resolves once Firebase has restored any saved session.
+  const ready = new Promise<User | null>((res) => { const off = onAuthStateChanged(auth, (u) => { off(); res(u); }); });
+  const user = async () => { await ready; return auth.currentUser; };
+  const uidOrThrow = async () => { const u = await user(); if (!u) throw new Error('Please sign in again.'); return u.uid; };
+  const col = (hid: string, name: string) => collection(db, 'households', hid, name);
+  const list = async <T,>(hid: string, name: string, order = 'created_at') =>
+    (await getDocs(query(col(hid, name), orderBy(order)))).docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+
+  let cachedName = '';
 
   return {
     mode: 'cloud',
     async me() {
-      const { data } = await sb.auth.getUser();
-      if (!data.user) return null;
-      return { userId: data.user.id, name: localStorage.getItem(NAME_KEY) ?? '' };
+      const u = await user(); if (!u) return null;
+      if (!cachedName) cachedName = ((await getDoc(doc(db, 'users', u.uid))).data()?.name as string) ?? '';
+      return { userId: u.uid, name: cachedName };
     },
-    async signIn(email) {
-      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
-      if (error) throw new Error(error.message);
+    async signIn(email, password, isNew) {
+      if (isNew) await createUserWithEmailAndPassword(auth, email, password);
+      else await signInWithEmailAndPassword(auth, email, password);
     },
-    async signOut() { await sb.auth.signOut(); },
-    setName(name) { localStorage.setItem(NAME_KEY, name); },
+    async signOut() { cachedName = ''; await signOut(auth); },
+    setName(name) { cachedName = name; },
     async myHousehold() {
-      const { data: u } = await sb.auth.getUser();
-      if (!u.user) return null;
-      const rows = must(await sb.from('household_members').select('display_name, households(id, name, invite_code)').eq('user_id', u.user.id).limit(1));
-      const row = (rows as unknown as { display_name: string; households: Household }[])[0];
-      if (!row) return null;
-      if (!localStorage.getItem(NAME_KEY)) localStorage.setItem(NAME_KEY, row.display_name);
-      return row.households;
+      const u = await user(); if (!u) return null;
+      const hid = (await getDoc(doc(db, 'users', u.uid))).data()?.householdId as string | undefined;
+      if (!hid) return null;
+      const h = await getDoc(doc(db, 'households', hid));
+      if (!h.exists()) return null;
+      return { id: h.id, name: h.data().name, invite_code: h.data().inviteCode };
     },
     async createHousehold(name, displayName) {
-      return must(await sb.rpc('create_household', { p_name: name, p_display_name: displayName })) as Household;
+      const uid = await uidOrThrow();
+      const ref = doc(collection(db, 'households'));
+      const code = newCode();
+      const b = writeBatch(db);
+      b.set(ref, { name, inviteCode: code, createdBy: uid, created_at: serverTimestamp() });
+      b.set(doc(db, 'inviteCodes', code), { householdId: ref.id });
+      b.set(doc(ref, 'members', uid), { display_name: displayName, role: 'owner', code, joined_at: serverTimestamp() });
+      b.set(doc(db, 'users', uid), { name: displayName, householdId: ref.id }, { merge: true });
+      await b.commit();
+      cachedName = displayName;
+      return { id: ref.id, name, invite_code: code };
     },
-    async joinHousehold(code, displayName) {
-      return must(await sb.rpc('join_household', { p_code: code, p_display_name: displayName })) as Household;
+    async joinHousehold(raw, displayName) {
+      const uid = await uidOrThrow();
+      const code = raw.trim().toUpperCase();
+      const inv = await getDoc(doc(db, 'inviteCodes', code));
+      if (!inv.exists()) throw new Error('That invite code did not match a household.');
+      const hid = inv.data().householdId as string;
+      await setDoc(doc(db, 'households', hid, 'members', uid), { display_name: displayName, role: 'member', code, joined_at: serverTimestamp() });
+      await setDoc(doc(db, 'users', uid), { name: displayName, householdId: hid }, { merge: true });
+      cachedName = displayName;
+      const h = await getDoc(doc(db, 'households', hid));
+      return { id: hid, name: h.data()!.name, invite_code: code } as Household;
     },
-    async members(hid) { return must(await sb.from('household_members').select('user_id, display_name, role').eq('household_id', hid)); },
-    async invites(hid) { return must(await sb.from('invites').select('id, contact, created_at').eq('household_id', hid).order('created_at')); },
-    async addInvite(hid, contact) {
-      const { data: u } = await sb.auth.getUser();
-      must(await sb.from('invites').insert({ household_id: hid, contact, invited_by: u.user!.id }));
+    async members(hid) {
+      return (await getDocs(col(hid, 'members'))).docs.map((d) => ({ user_id: d.id, display_name: d.data().display_name, role: d.data().role }) as Member);
     },
-    async recipes(hid) { return must(await sb.from('recipes').select('*').eq('household_id', hid).order('created_at')); },
-    async addRecipe(hid, r) { must(await sb.from('recipes').insert({ ...r, household_id: hid })); },
-    async plan(hid) { return must(await sb.from('plan_entries').select('weekday, title, recipe_id, cook').eq('household_id', hid)); },
-    async setPlan(hid, e) {
-      must(await sb.from('plan_entries').upsert({ ...e, household_id: hid, updated_at: new Date().toISOString() }));
+    async invites(hid) {
+      return (await list<{ id: string; contact: string; created_at: { toDate(): Date } | null }>(hid, 'invites'))
+        .map((v) => ({ id: v.id, contact: v.contact, created_at: v.created_at?.toDate().toISOString() ?? '' }) as Invite);
     },
-    async groceries(hid) { return must(await sb.from('grocery_items').select('id, name, qty, unit, aisle, source, checked_by').eq('household_id', hid).order('created_at')); },
+    async addInvite(hid, contact) { await addDoc(col(hid, 'invites'), { contact, created_at: serverTimestamp() }); },
+    async recipes(hid) { return list<Recipe>(hid, 'recipes'); },
+    async addRecipe(hid, r) { await addDoc(col(hid, 'recipes'), { ...r, created_at: serverTimestamp() }); },
+    async plan(hid) { return (await getDocs(col(hid, 'plan'))).docs.map((d) => d.data() as PlanEntry); },
+    async setPlan(hid, e) { await setDoc(doc(db, 'households', hid, 'plan', String(e.weekday)), e); },
+    async groceries(hid) { return list<GroceryItem>(hid, 'groceries'); },
     async addGroceries(hid, items) {
-      const existing = await this.groceries(hid);
-      const { updates, inserts } = mergeGroceries(existing, items);
-      for (const u of updates) must(await sb.from('grocery_items').update({ qty: u.qty, source: u.source }).eq('id', u.id));
-      if (inserts.length) must(await sb.from('grocery_items').insert(inserts.map((i) => ({ ...i, household_id: hid }))));
+      const { updates, inserts } = mergeGroceries(await this.groceries(hid), items);
+      const b = writeBatch(db);
+      for (const u of updates) b.update(doc(db, 'households', hid, 'groceries', u.id), { qty: u.qty, source: u.source });
+      for (const n of inserts) b.set(doc(col(hid, 'groceries')), { ...n, checked_by: null, created_at: serverTimestamp() });
+      await b.commit();
     },
-    async setChecked(_hid, id, by) { must(await sb.from('grocery_items').update({ checked_by: by }).eq('id', id)); },
-    async clearChecked(hid) { must(await sb.from('grocery_items').delete().eq('household_id', hid).not('checked_by', 'is', null)); },
+    async setChecked(hid, id, by) { await updateDoc(doc(db, 'households', hid, 'groceries', id), { checked_by: by }); },
+    async clearChecked(hid) {
+      const b = writeBatch(db);
+      for (const g of await this.groceries(hid)) if (g.checked_by) b.delete(doc(db, 'households', hid, 'groceries', g.id));
+      await b.commit();
+    },
+
+    async plans() {
+      const uid = await uidOrThrow();
+      return (await getDocs(collection(db, 'users', uid, 'plans'))).docs.map((d) => ({ ...d.data(), id: d.id }) as TrainingPlan);
+    },
+    async savePlan(p) {
+      const uid = await uidOrThrow();
+      const b = writeBatch(db);
+      if (p.active) for (const other of await this.plans()) if (other.id !== p.id && other.active) b.update(doc(db, 'users', uid, 'plans', other.id), { active: false });
+      b.set(doc(db, 'users', uid, 'plans', p.id), p);
+      await b.commit();
+    },
+    async deletePlan(id) { await deleteDoc(doc(db, 'users', await uidOrThrow(), 'plans', id)); },
+    async getLog(date) {
+      const d = await getDoc(doc(db, 'users', await uidOrThrow(), 'logs', date));
+      return (d.data() as WorkoutLog | undefined) ?? { date, done: {} };
+    },
+    async setLog(log) { await setDoc(doc(db, 'users', await uidOrThrow(), 'logs', log.date), log); },
+
     subscribe(hid, cb) {
-      const ch = sb.channel(`household-${hid}`);
-      for (const table of ['household_members', 'recipes', 'plan_entries', 'grocery_items'])
-        ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: `household_id=eq.${hid}` }, () => cb());
-      ch.subscribe();
-      return () => { void sb.removeChannel(ch); };
+      const offs = ['members', 'recipes', 'plan', 'groceries', 'invites'].map((n) => onSnapshot(col(hid, n), () => cb(), () => {}));
+      return () => offs.forEach((off) => off());
     },
   };
 }
