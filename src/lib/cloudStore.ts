@@ -14,7 +14,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, signInWithPopup, GoogleAuthProvider, type User,
 } from 'firebase/auth';
 import {
-  getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, writeBatch,
+  initializeFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, writeBatch,
   onSnapshot, query, orderBy, serverTimestamp,
 } from 'firebase/firestore';
 import type { GroceryItem, Household, Invite, Member, PainReport, PlanEntry, Recipe, Store, TrainingPlan, WorkoutLog } from './types';
@@ -25,7 +25,8 @@ const newCode = () => 'EMB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
 export function makeCloudStore(config: FirebaseOptions): Store {
   const app = initializeApp(config);
   const auth = getAuth(app);
-  const db = getFirestore(app);
+  // Plans from Claude often leave optional fields out; skip undefined instead of rejecting the save.
+  const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
 
   // Resolves once Firebase has restored any saved session.
   const ready = new Promise<User | null>((res) => { const off = onAuthStateChanged(auth, (u) => { off(); res(u); }); });
