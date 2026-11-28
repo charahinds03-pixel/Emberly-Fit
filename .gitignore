@@ -27,3 +27,5 @@ dist-ssr
 .env
 .env.local
 dist-preview
+.firebase
+node_modules

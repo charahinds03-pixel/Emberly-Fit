@@ -16,16 +16,24 @@ npm run dev
 
 With no `.env`, it runs in **demo mode**: data stays in your browser. Open a second tab, join with the invite code, and you'll see changes sync between tabs.
 
-## Turn on real sync (Firebase)
+## Firebase (project: emberly-fit)
 
-Uses the same Firebase project as the Emberly study app.
+The keys are already in `src/lib/firebaseConfig.ts` (they're public by design; `firestore.rules` protects the data).
 
-1. Firebase console > Authentication > Sign-in method: enable **Email/Password**.
-2. Firestore Database: create it if you haven't, then paste `firestore.rules` into the Rules tab and publish.
-3. Project settings > Your apps > Web app: copy the config into `.env` (see `.env.example`).
-4. Restart `npm run dev`. Create an account, create a household, share the invite.
+One-time setup in the Firebase console:
+1. Authentication > Sign-in method: enable **Google** (and Email/Password if you want a backup).
+2. Firestore Database > Create database (production mode).
 
-Household data is readable only by its members. Training plans and workout logs are readable only by their owner.
+Then from this folder (no global install needed):
+
+```bash
+npm install
+npm run build
+npx firebase-tools login
+npx firebase-tools deploy --only firestore:rules,hosting
+```
+
+The app goes live at https://emberly-fit.web.app. Household data is readable only by its members; training plans, logs and pain reports only by their owner.
 
 ## Quick preview file
 

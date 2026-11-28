@@ -7,10 +7,10 @@
  * Values in .env (VITE_FIREBASE_*) override these.
  */
 export const FIREBASE_CONFIG = {
-  apiKey: '',
+  apiKey: 'AIzaSyB5xj0Xd7wL7WFvZlnjhRKcJ_hJZC_Jvbc',
   authDomain: 'emberly-fit.firebaseapp.com',
   projectId: 'emberly-fit',
   storageBucket: 'emberly-fit.firebasestorage.app',
-  messagingSenderId: '',
-  appId: '',
+  messagingSenderId: '687270148023',
+  appId: '1:687270148023:web:460013541a73cd290f9a32',
 };
